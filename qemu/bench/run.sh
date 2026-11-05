@@ -15,7 +15,7 @@ mkdir "$T/x"; cp "$1" "$T/x/w0"; chmod +x "$T/x/w0"; cp "$2" "$T/x/cmds"
 cp $B/initramfs.cpio.gz "$T/initrd"
 (cd "$T/x" && printf 'w0\ncmds\n' | cpio -o -H newc --quiet) | gzip >> "$T/initrd"
 boot() { # $1 = accel args
-  nice -n 19 taskset -c 10-14 timeout ${TIMEOUT:-180} qemu-system-aarch64 \
+  nice -n 19 taskset -c "${AIEN_TEST_CPUS:-0-9,15-19}" timeout ${TIMEOUT:-180} qemu-system-aarch64 \
     -M virt,iommu=smmuv3 $1 -smp 2 -m 1G -nographic -no-reboot \
     -kernel $K -initrd "$T/initrd" -append 'console=ttyAMA0 rdinit=/init panic=-1' \
     ${DEVICES:--device edu -device edu}

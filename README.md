@@ -61,6 +61,11 @@ transcript: edu reads `0x010000ed` at BAR0 0x0 through both the map and pread; w
 edu, a virtio device, an access at the BAR0 size and a misaligned access are all refused.
 `qemu/mutant-*.log` show two compiler mutants (MAP_PRIVATE, wrong device-fd request) failing there.
 
+Every QEMU boot and test command runs under `nice -n 19 taskset -c "${AIEN_TEST_CPUS:-0-9,15-19}"`.
+`AIEN_TEST_CPUS` is the one CPU list the scripts pin to. The default `0-9,15-19` keeps them off
+cores 10-14, which the shared Spark reserves for its live service; set it to use other cores,
+e.g. `AIEN_TEST_CPUS=0-3 KERNEL=... sh qemu/test.sh`.
+
 Host tools in the build and test path (disclosed; not part of the driver): `sh`, `git`, `sha256sum`,
 QEMU 8.2.2, busybox, zstd, cpio, gzip. The driver itself is `w0.om` only.
 
