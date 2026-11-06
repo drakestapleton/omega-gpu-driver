@@ -92,6 +92,13 @@ The suite entrypoint runs every `tests/*.sh` gate except itself, fails closed on
 first failure, and retains each gate's output and return code in
 `build/host-tests/`. It never opens a GPU device. Set all oracle paths explicitly:
 
+Every host/sim/differential/mutant invocation, including older recipes below,
+must run inside a device-free namespace:
+`bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 <command>`.
+It supplies a minimal `/dev`, hiding host NVIDIA, VFIO and CUSE nodes. Do not
+rerun a failing sim outside it; a sim that requires a physical node is defective.
+This wrapper does not authorize hardware or replace the separate window gate.
+
 ```sh
 # tools/getomc.sh also accepts AIEN_OMC=<matching prebuilt compiler>.
 sh tools/getomc.sh
@@ -100,7 +107,8 @@ sh tools/getomc.sh
 AIENUX=<aienux-at-a108b1144a064aa7b824374a622d627c6ba91fd1> \
 OGKM=<open-gpu-kernel-modules-at-20e4e6e19cc26ba47b5cbe23130a396be100c427> \
 FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin \
-AIEN_TEST_CPUS=10-14 taskset -c 10-14 nice -n 10 sh tests/run.sh
+AIEN_TEST_CPUS=10-14 bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 sh tests/run.sh
 ```
 
 The explicit CPU override above is for the CUDA-stack host-only assignment; choose
@@ -110,8 +118,9 @@ the currently authorized CPU list elsewhere. The historical gate compiler remain
 The corrected aienux oracle is the existing arena/RPC gate pin, not its older
 `c5bb3a4b` predecessor. These checkouts and installed firmware are verification
 oracles only: nothing from them is linked into the Omega driver. The suite needs
-Linux/AArch64, shell, Python 3, C compiler, binutils, coreutils, git, `qemu-aarch64`
-and permission to ptrace a child process. Ptrace is used only by the independent
+Linux/AArch64, shell, Python 3, C compiler, binutils, coreutils, git, `qemu-aarch64`,
+`bwrap` (acceptance used bubblewrap0.9.0), and permission to ptrace a child process.
+Ptrace is used only by the independent
 memfd/UAPI verifier; it neither opens a GPU nor attaches to an unrelated process.
 There is no custom GitHub Actions host workflow in this revision; the observed
 CodeQL run was successful. Local host results do not claim CI execution.
@@ -138,7 +147,7 @@ The independent C referee is test-only, not a runtime implementation. The model
 injects finite queues, one concurrent edge, peer errors and lockdown; it is not
 GSP firmware emulation. This isolated historical gate retains its own explicit seam.
 
-Run `taskset -c 10-14 nice -n 10 sh tests/irq_host.sh`. It checks exact output
+Run `bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/irq_host.sh`. It checks exact output
 against that referee, explicit boundary expectations, every byte-sized raw IRQ
 status against routing-mask combinations, and compiling behavior mutants.
 This historical fixture rejects physical mode before seam access. Its immutable
@@ -187,7 +196,8 @@ progress never substitutes for a device-specific idle proof.
 Build with `taskset -c 10-14 nice -n 10 sh tools/buildogd.sh`, or `sh build.sh`.
 `tools/ogd.units` is the production-only composition manifest: no test driver,
 C referee, Python runtime or UVM implementation is linked into `build/ogd`.
-Run `build/ogd model`; `model-trace` emits the same path's binary observations.
+Run `bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 build/ogd model`;
+`model-trace` emits the same path's binary observations under the same wrapper.
 The synthetic endpoint starts before INIT_DONE, using explicit synthetic arena
 segments; it is **not** signed firmware, Falcon/GSP firmware emulation or a
 physical fallback. `tests/ogd_host.sh` independently checks native and QEMU-user

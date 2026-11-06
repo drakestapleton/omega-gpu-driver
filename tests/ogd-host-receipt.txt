@@ -130,3 +130,82 @@ Wolfram arithmetic/units evidence
   {128-125,128-16,128+64}->{3,112,192} (test status wire bias)
   UnitConvert[Quantity[1,"Seconds"],"Nanoseconds"] ->Quantity[1000000000,"Nanoseconds"]
   {8*8,8*8+40}->{64,104} bytes (command trace status/capture record)
+
+Review and guide tracking
+  Stacked draft https://github.com/aien-dev/omega-gpu-driver/pull/11
+  Implementation head b06b3f9a3dd1e74a3099350760cb3d26a3f33577
+  gh pr view11 observed isDraft=true, base=feat/model-channel-interrupts,
+  statusCheckRollup=[]: no CI execution result is claimed for this draft.
+  Matching driver guide update outside this lane's repository authority:
+    https://github.com/aien-dev/omega-harness/issues/186
+  Compiler word/trust guide remains separately tracked by issue184.
+
+Artifact identities (sha256sum, exercised sources / build)
+c66f524fe196e4dc7deab0837bcb16bf4faa5cbe98f0f182e5bb5f14122ab5b3  build/ogd
+fe0dc809161504cc7506b69acd3cdbde6a4ae89c24de1be9986523e5b6eede14  build/ogd.om
+a4c6f8fb436ab343cb59804309e7bc061ad2194d8c1465438d8ec8d886ba0e38  gsp/irqtypes.om
+bd9645a796e1dde68a758bbea3d48af289dfca81ec76601fa499527c1382c172  gsp/irqprovider.om
+47305680d07a7be69c941475cceb3c87b0c1b58a5a85dbbc13a0062a8ce5687a  gsp/irqlease.om
+8cdb5b5c4de32d6533bafabaf7093e89fb71199076f3c6d065d569b11e47f1a9  gsp/irqvfio.om
+06ebb665504f89146ac6fbe2aae1c8a2a476c09476e1b628a932e6c0b723e39c  gsp/irqqueue.om
+8b1f1e3f6a30143f423ca16ba7f53109b410846aa5fd132c51f47d80d44027b0  gsp/irqcmd.om
+66de517324eaba837339f2e8a16b2d8028c8ec8a3f296ea71901c6235def6379  gsp/irqctl.om
+b888dca72a93b119e8b841b3c335dfb7eab6a39aac757548ffd5cdb24fe4a060  gsp/ogdvars.om
+bb40b0a0c5ac77b3289c10d2dc145dd4f414721f21e162a2abca304cded524cc  gsp/ogdmodel.om
+6c1f5ddd67da93796fd5565b81cddde5ecfdad88b2dac102da702a3143614ac0  ogd.om
+d083eeb54068b138cede6b3f158008ad2953fb5ac6b6daebe03a6df7f97f0cab  tools/ogd.units
+813823b1225bb633b4357c2b765adf4621c5c76e5d7a35a191943000becdbeee  gsp/transport.om
+6aec0e763168c33489a1c38802969a614aff4cf4f00b2e10a42f55820e9e747a  chan/gmmu.om
+
+Full-suite orchestration and updated safety rule
+  Initial exact command (before Main's namespace rule):
+    env AIENUX=~/work/cudastack/lanes/DriverOmega/build/aienux-ref \
+      OGKM=~/workspace/_ext/open-gpu-kernel-modules-580.173.02 \
+      FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin AIEN_TEST_CPUS=10-14 \
+      taskset -c 10-14 nice -n 10 sh tests/run.sh
+  INCONCLUSIVE: orchestrator deadline3600s, no normal exit/final PASS line.
+  It recorded15 gates rc0, through mutants-arena.sh; interrupted gate was not
+  marked PASS. A remaining-gate continuation was then started without a deadline.
+  Main subsequently required every new test/mutant/sim command to use a
+  device-free bwrap namespace. I cancelled that owned unboxed continuation
+  (bg_737) rather than launching additional unboxed gates. No source pin,
+  test assertion, hardware guard or status was weakened.
+  Prior logs preserved in build/host-tests-before-device-namespace.tar.
+  This history is not counted as a completed single full-suite PASS.
+
+  Fresh complete acceptance command under Main's required namespace:
+    env AIENUX=~/work/cudastack/lanes/DriverOmega/build/aienux-ref \
+      OGKM=~/workspace/_ext/open-gpu-kernel-modules-580.173.02 \
+      FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin AIEN_TEST_CPUS=10-14 \
+      bwrap --dev-bind / / --dev /dev --proc /proc -- \
+      taskset -c 10-14 nice -n 10 sh tests/run.sh
+  bubblewrap0.9.0. No external job deadline; per-gate timeouts remain unchanged.
+  ~ denotes /home/drakestapleton in this public command transcription; actual
+  shell invocations passed expanded absolute paths. Actual job bg_816.
+  The namespace provides minimal /dev with no NVIDIA, VFIO or CUSE devices.
+  Readonly source/firmware oracles remain normal files, never device access.
+  PASS: bg_816 completed rc0, measured tool wall time2519.68seconds.
+  Final line: OMEGA GPU DRIVER HOST TESTS PASS (35 gates)
+  build/host-tests/status.tsv contains all35 registered gates, each rc0.
+  The fresh boxed invocation completed every gate, not an aggregate continuation.
+
+Boxed milestone outputs (all included in that full invocation, rc0):
+  irqqueue_host: PASS 15 independent mapped wire/semantic/order cases
+  irqqueue_host: PASS 10 compiling terminating behavior mutants; physical transport/firmware/GB10 NOT_RUN
+  irqlease_host: PASS 117 independent state-machine cases; 21 named boundaries
+  irqlease_host: PASS 12 compiling terminating behavior mutants; physical IRQ/QEMU/GB10 NOT_RUN
+  irqvfio_host: PASS 21 independently checked UAPI/memfd/eventfd ownership cases
+  irqvfio_host: PASS 10 compiling terminating behavior mutants; physical VFIO/GSP/GB10 NOT_RUN
+  irqcmd_host: PASS 12 independent five-word queue/ownership cases
+  irqcmd_host: PASS 5 compiling terminating behavior mutants; physical MMU/TLB completion NOT_RUN
+  ogd_host: PASS native composed sequencer/INIT_DONE/lockdown, ordered consumer, revoke/sync/device-stop; 7 physical-mode refusals
+  ogd_host: PASS QEMU-user composed model and physical-mode refusals; NOT a system/device/chip qualification
+  ogd_host: PASS 6 compiling terminating composed behavior mutants; physical VFIO/GSP/GB10 NOT_RUN
+  mutants-window: 20/20 killed
+  window_sim: PASS (170 checks, 21 scenarios)
+  All per-gate outputs remain under build/host-tests/<gate>.sh.log.
+
+Verdicts: host reference PASS; sim/model PASS; compiling/terminating mutants PASS;
+  full tests/run.sh PASS; QEMU-user model PASS. Physical VFIO/GSP IRQ, full-system
+  QEMU device qualification and GB10 chip: NOT_RUN. MERGED/DEPLOYED: NOT_RUN.
+  No GPU/device/service/binding/reboot action was taken.
