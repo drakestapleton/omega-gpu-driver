@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# Standalone program-mode IRQ profile; NOT the BridgeHost context/compiler pair.
+# Existing tests retain tools/omc.pin unchanged. Draft dependency: omega-mv#1045.
+OMEGA_REPO=https://github.com/aien-dev/omega-mv.git
+OMEGA_COMMIT=78122a72a7bb7129271088b30093e8b3b9b52f8d
+OMC_SHA256=734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38

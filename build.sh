@@ -19,6 +19,7 @@ compile() {
 }
 compile w0 w0.om
 compile fwprep gsp/sha2.om gsp/inflate.om gsp/fw.om gsp/bindata.om fwprep.om
+sh tools/buildogd.sh
 FW=${FW:-/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin}
 if [ -n "${OGKM:-}" ]; then
 	rm -rf build/fw build/fw.tmp

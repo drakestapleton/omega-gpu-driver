@@ -16,6 +16,8 @@ a=$(sha256sum "$OMC"); a=${a%% *}
 # window_sim intentionally checks build/omc as well as OMC. Never silently replace it.
 a=$(sha256sum build/omc); a=${a%% *}
 [ "$a" = "$OMC_SHA256" ] || { echo 'host suite: INVALID build/omc pin' >&2; exit 2; }
+# Separate IRQ-effect compiler: do not replace the historical gate/compiler pin.
+sh tools/getirqomc.sh
 a=$(git -C "$AIENUX" rev-parse HEAD)
 [ "$a" = a108b1144a064aa7b824374a622d627c6ba91fd1 ] || { echo 'host suite: INVALID aienux reference revision' >&2; exit 2; }
 a=$(git -C "$OGKM" rev-parse HEAD)

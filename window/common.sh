@@ -141,5 +141,12 @@ pm_auto() { echo auto | sudo -n tee "$DEV/power/control" >/dev/null || true; }
 drv() { basename "$(readlink "$DEV/driver" 2>/dev/null || echo none)"; }
 nv_modules() { lsmod | grep -cE '^nvidia(_uvm|_modeset|_drm)? ' || true; }
 
+# Capability declarations must succeed, not just print a matching line before failing.
+has_mode() {
+	[ -x "$BUILD/ogd" ] || return 1
+	modes=$("$BUILD/ogd" modes 2>/dev/null) || return 1
+	printf '%s\n' "$modes" | grep -Fxq "$1"
+}
+
 # Files whose sha256 W0 records and WINDOW-READY posts.
 HASHED="window/common.sh window/d2-pre.sh window/d2-boot.sh window/d2-run.sh window/d2-restore.sh window/aien-owndriver-window.service tools/omc.pin build/omc build/w0 build/ogd build/fw/fw.manifest"

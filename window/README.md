@@ -56,13 +56,18 @@ Each driver step (W3 ident, W4, W5, W6) runs only if `build/ogd modes` lists it.
 `NOT_RUN: build/ogd has no '<mode>' mode` and the window goes straight to W7 and R. All logs go to
 `~/handoffs/OwnDriver/window/d2-<UTC>-{pre,run,restore,boot}.log`.
 
-**Current candidate: `build/ogd` does not exist, so W4 and W5 are NOT_RUN.**
-The bounded arena/RPC and separate GB20B SEC2 units are implemented and host-exercised,
-but not composed into a production launcher. The native Aienux effect seam is also absent.
-See [GB20B.md](../GB20B.md) for the exact source pins and the narrower W0 identity
-authorization request. That request requires a frozen tree with no `build/ogd`,
-explicit 18091 stop/restore plus FLR/SBR/reboot approval, and does not authorize D2
-firmware loading. `d2-pre.sh --go D3` refuses without `build/ogd`.
+**Current candidate: `build/ogd` exists but advertises only `model` and
+`model-trace`; W4/W5 remain NOT_RUN.** It is not a physical firmware/compute
+launcher. D3 requires a successful `modes` query with an exact `exec` line, both
+before service disruption and after reboot before VFIO binding. Executable
+presence, `exec-extra`, or an `exec` line from a failed query is insufficient.
+This strengthens admission; it grants no hardware authority.
+
+The native Aienux effect seam, coherent physical firmware/engine execution and
+device-stop attestation remain absent. See [GB20B.md](../GB20B.md) for the
+separate W0 identity request: that frozen candidate requires **no `build/ogd`**,
+explicit 18091 stop/restore plus FLR/SBR/reboot approval, and does not authorize
+D2 firmware loading. This model-only build is not that frozen W0 candidate.
 
 ## Recovery when R fails twice
 

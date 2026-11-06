@@ -6,10 +6,15 @@ replay units below are IMPLEMENTED and HOST_EXERCISED with exact binary parity a
 Nothing has run on GB10 hardware; nothing here is QUALIFIED. No NVIDIA kernel driver replacement is deployed.**
 
 Parent: [aien-dev/omega-mv](https://github.com/aien-dev/omega-mv), the seeded Omega compiler. This repo
-pins one omega-mv commit and the sha256 of the `omc` it births (`tools/omc.pin`). The pin is currently
-the draft branch `feat/vfio-dma-bar` (omega-mv#890, commit `397e6704`, on #878 `feat/vfio-device-calls`).
-It adds the `vfioctl` and `vfiomap` words plus IOMMU_MAP_DMA/UNMAP_DMA and the writable `vfiomapw` this
-driver needs. The pin moves to omega-mv main after those PRs are reviewed and merged.
+keeps two explicit compiler pins. Historical gates and W0 stay on
+`tools/omc.pin`: `397e67040fb74853c6814097fe02ae4e1ebd6f66`,
+SHA-256 `bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`
+(pending omega-mv#878/#890). New provider/model gates and `build/ogd` use
+`tools/irq-omc.pin`: `78122a72a7bb7129271088b30093e8b3b9b52f8d`,
+SHA-256 `734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`
+(draft [omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045)).
+That extension adds typed `eventfd`/`vfioirq` effects; its trust change still
+requires review. Neither compiler dependency is silently treated as merged.
 
 `DESIGN.md` records the proposed isolation/submit/cache model and the implemented, host-exercised owned
 DMA-window lifecycle. Hardware execution and the Linux-kernel replacement remain NOT_RUN.
@@ -90,6 +95,8 @@ first failure, and retains each gate's output and return code in
 ```sh
 # tools/getomc.sh also accepts AIEN_OMC=<matching prebuilt compiler>.
 sh tools/getomc.sh
+# tests/run.sh separately acquires/verifies tools/irq-omc.pin; AIEN_IRQ_OMC
+# may name the matching prebuilt compiler. It never replaces build/omc.
 AIENUX=<aienux-at-a108b1144a064aa7b824374a622d627c6ba91fd1> \
 OGKM=<open-gpu-kernel-modules-at-20e4e6e19cc26ba47b5cbe23130a396be100c427> \
 FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin \
@@ -97,13 +104,15 @@ AIEN_TEST_CPUS=10-14 taskset -c 10-14 nice -n 10 sh tests/run.sh
 ```
 
 The explicit CPU override above is for the CUDA-stack host-only assignment; choose
-the currently authorized CPU list elsewhere. The compiler remains
+the currently authorized CPU list elsewhere. The historical gate compiler remains
 `omega-mv@397e67040fb74853c6814097fe02ae4e1ebd6f66`, SHA-256
 `bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`.
 The corrected aienux oracle is the existing arena/RPC gate pin, not its older
 `c5bb3a4b` predecessor. These checkouts and installed firmware are verification
 oracles only: nothing from them is linked into the Omega driver. The suite needs
-the existing shell, Python 3, C compiler, binutils, coreutils and git host tools.
+Linux/AArch64, shell, Python 3, C compiler, binutils, coreutils, git, `qemu-aarch64`
+and permission to ptrace a child process. Ptrace is used only by the independent
+memfd/UAPI verifier; it neither opens a GPU nor attaches to an unrelated process.
 There is no custom GitHub Actions host workflow in this revision; the observed
 CodeQL run was successful. Local host results do not claim CI execution.
 
@@ -127,43 +136,37 @@ and `dev_falcon_v4.h:26-35`. Bit constants were checked with
 `WolframLanguageEvaluator: {2^6,2^4,BitOr[2^6,2^4]} -> {64,16,80}`.
 The independent C referee is test-only, not a runtime implementation. The model
 injects finite queues, one concurrent edge, peer errors and lockdown; it is not
-GSP firmware emulation and is not wired to the mapped RPC service unit.
+GSP firmware emulation. This isolated historical gate retains its own explicit seam.
 
 Run `taskset -c 10-14 nice -n 10 sh tests/irq_host.sh`. It checks exact output
 against that referee, explicit boundary expectations, every byte-sized raw IRQ
 status against routing-mask combinations, and compiling behavior mutants.
-Physical mode is rejected before seam access. This adds no VFIO interrupt
-registration, eventfd, real BAR access or production admission. The receipt is
-`tests/irq-host-receipt.txt`; hardware and new QEMU integration are **NOT_RUN**.
+This historical fixture rejects physical mode before seam access. Its immutable
+receipt is `tests/irq-host-receipt.txt`. The composed successor and narrower
+physical-provider fixture evidence are described below, not retroactively added
+to that receipt.
 
 #### IRQ hardware runbook / blocked gate
 
-There is deliberately **no executable chip IRQ command yet**: the current
-compiler lacks typed engine MMIO/IRQ ownership effects, and this candidate
-provides no physical interrupt/eventfd provider or composed `build/ogd` launcher.
-Calling the model gate on the Spark is still only a host result. Do not interpret
-a model PASS as permission to bind vfio-pci, unload nvidia, stop a service, open
-`/dev/nvidia*`, write BARs or reset the GB10.
+`build/ogd` now exists, but advertises **only `model` and `model-trace`**.
+Its default and every physical command refuse with status 95. It has no physical
+`ident`, `boot`, `hello` or `exec` admission. D3 preflight and the post-reboot runner
+require a successful mode query containing exactly `exec`, before VFIO binding.
+A model-only executable, suffix match or failed query is refused. D2's optional
+driver steps remain NOT_RUN. These predicates do not grant a hardware window.
 
-Proposed missing effect contract (not implemented or admitted by this change):
-an IRQ lease is owned by one live VFIO-device generation and an explicitly
-selected interrupt index/vector range. Creation must query and validate the
-device's IRQ capabilities, allocate/register its owned event source while
-masked, and fail without leaving a live registration. Waiting returns only
-an interrupt notification, never device-completion authority; source status,
-acknowledgement and queue cursors still require the matching ordered MMIO/DMA
-leases. Mask/disable and teardown must revoke waits, synchronize outstanding
-handlers and establish device-specific quiescence before registration or DMA
-storage can be reclaimed. Stale-generation, invalid-range, double-close,
-partial-registration and concurrent teardown controls must fail closed.
-This belongs at the Omega effect seam with CUDApp GPU-execution ownership;
-it is not permission to add a C launcher or an omc-native GPU runtime.
+The typed IRQ lease and provider below are implemented and host-exercised.
+Physical device-stop attestation, coherent mapped RPC, actual firmware/engine
+execution and safe physical DMA reclamation are **not** supplied. In particular,
+the physical provider returns `-95` for device stop, quarantines and retains its
+mapping/registration; IRQ disable, cancellation, eventfd readiness or semaphore
+progress never substitutes for a device-specific idle proof.
 
-1. Before a later chip attempt, implement and qualify the typed MMIO/IRQ lease,
-   ordered event queue adapter, physical IRQ registration/masking/ack provider,
-   teardown and in-flight ownership/idle proof. Preserve the before-drain
-   acknowledgement and lockdown no-register-access contract. Rehearse all
-   positives and negative controls on an independently modeled/QEMU device.
+1. Before a chip attempt, implement and qualify the missing device-stop,
+   coherency/cache, firmware/engine execution and physical composition boundaries.
+   Preserve acknowledgement-before-drain, ordered immutable consumption,
+   lockdown's no-register-access rule and retained published backing. Rehearse
+   positives and negative controls against an independent modeled/QEMU device.
 2. Freeze that composed candidate, its compiler and firmware hashes. Obtain
    Drake's fresh exclusive-window approval explicitly covering service
    stop/restore, VFIO binding, firmware execution, FLR/SBR and reboot. The
@@ -171,13 +174,96 @@ it is not permission to add a C launcher or an omc-native GPU runtime.
 3. Follow `window/README.md` rather than issuing ad hoc bind/module commands.
    Its D2 entry command is `sh window/d2-pre.sh --go D2` and has real reboot,
    reset and service effects. **Do not run it for this model-only candidate.**
-   Today W4/W5 still report NOT_RUN because `build/ogd` does not exist.
+   Today W4/W5 still report NOT_RUN because this launcher has no physical modes.
 4. In an authorized future candidate, record delivered/routed IRQ sources,
    ack-before-drain ordering, a preserved concurrent edge, bounded overflow
    quarantine, lockdown cessation and fault/teardown behavior. Restore through
    the window's existing R path. Only a dated chip receipt can qualify those
    effects; this change leaves that tier NOT_RUN and does not promote any
    ROADMAP nvidia.ko status.
+
+### Composed host model and typed IRQ provider (2026-11-05)
+
+Build with `taskset -c 10-14 nice -n 10 sh tools/buildogd.sh`, or `sh build.sh`.
+`tools/ogd.units` is the production-only composition manifest: no test driver,
+C referee, Python runtime or UVM implementation is linked into `build/ogd`.
+Run `build/ogd model`; `model-trace` emits the same path's binary observations.
+The synthetic endpoint starts before INIT_DONE, using explicit synthetic arena
+segments; it is **not** signed firmware, Falcon/GSP firmware emulation or a
+physical fallback. `tests/ogd_host.sh` independently checks native and QEMU-user
+results and compiling behavior mutants.
+
+Implemented boundaries:
+
+* `gsp/transport.om` splits immutable capture/validation (`qtstage`), semantic
+  handling (`qthandled`) and exactly-once consumer publication (`qtfinish`).
+  `gsp/irqqueue.om` drives the existing `drvstep` through that held capture.
+  Its sequencer result 2 means work was dispatched, **not** IRQ lockdown.
+  Lockdown is only an actual validated engaging wire event, and is not published
+  as a successfully handled consumer. Failures quarantine; no cursor rollback,
+  semantic retry or reclaim is inferred after an uncertain store.
+* `gsp/irqtypes.om`, `irqlease.om` and `irqprovider.om` bind a lease and MMIO span
+  to one generation/backing identity. Serialized handler/waiter owners retire
+  exactly once; stale owners, duplicate close, invalid alignment/range and
+  post-lockdown MMIO are denied. These nominal types are not process isolation,
+  compiler-enforced linearity or a concurrent/thread-safe implementation.
+* Revoke closes admission **before** disable/cancel/device-stop requests.
+  Synchronize requires acknowledged disable/cancel and no handlers, waiters or
+  held captures. Quiescence is a separate backend-owned attestation of the exact
+  revoke epoch/backing, after independently modeled queued/device work ends.
+  Only then can the interrupt span/event source close. Published DMA is retained.
+* `gsp/irqvfio.om` is the real Omega UAPI backend: borrowed proven device fd,
+  checked BAR region, checked IRQ index/vector range/capabilities, owned nonblocking
+  eventfd, bind/mask/unmask/disable and wait cancellation. Bind and mask are not
+  atomic; pre-enable notifications are hints, not handler admission/completion.
+  Ambiguous registration/disable/close failures retain ownership; close is never
+  retried against a possibly reused numeric fd. The provider never opens a path,
+  binds a PCI device, resets it or closes its borrowed device fd.
+* `tests/irqvfio_ref.py` is verification-only. It intercepts its own child's VFIO
+  requests on that child's memfd, verifies real kernel ENOTTY, then supplies an
+  independent modeled UAPI response. Actual eventfd/read/write/wait/mapping
+  operations remain kernel operations. This exercises packed UAPI/ownership and
+  failure order, **not** a physical VFIO device, GSP or QEMU-system device.
+* `gsp/irqctl.om` composes existing IRQ policy, ordered receive and typed owners.
+  Lockdown is sticky before cleanup and forbids later MMIO. The composed model
+  handles a CPU sequencer, INIT_DONE, then engaging lockdown; it revokes,
+  synchronizes, observes premature idle refusal, waits for modeled device work,
+  closes only interrupt storage and retains the published/quarantined DMA arena.
+
+Focused gates (all verification-only):
+
+| Gate | Independent positive/boundary cases | Compiling behavior mutants |
+|---|---:|---:|
+| `tests/irqqueue_host.sh` | 15 | 10 |
+| `tests/irqlease_host.sh` | 117, including 21 named boundaries | 12 |
+| `tests/irqvfio_host.sh` | 21 | 10 |
+| `tests/ogd_host.sh` | native and QEMU-user composition, 7 physical refusals each | 6 |
+| `tests/irqcmd_host.sh` | 12 | 5 |
+
+Current receipt: `tests/ogd-host-receipt.txt`. Hardware tier remains **NOT_RUN**.
+
+#### Remaining CUDA-stack driver gaps and next reachable item
+
+Against CUDApp `ROADMAP.md` section 1 at `575ba1884e91abf5c62c3dbc8229975d5fa2531b`,
+the `nvidia.ko` row remains BUILDING: unread physical BOOT_42 identity, no
+authorized chip window, physical firmware/engine boot and coherent RPC/DMA/IRQ
+qualification absent, and the `nvrm/` client still uses NVIDIA ioctls. This model
+does not migrate that client or qualify either other driver track. The
+`nvidia-uvm.ko` row likewise remains BUILDING: a physical MMU/TLB/fault/replay
+service and its coherency/lifetime/completion evidence are still required.
+Signed NVIDIA GSP firmware remains an explicit outside dependency by design;
+display modules are outside this compute-driver slice.
+
+The next host-reachable UVM handoff has **started and is exercised**:
+`iqcommand(op,seq,va,pa,flags)` admits an ordered eight-record model queue with
+five little-endian u64 fields (40 bytes). Local op 1 is replay and op 2 invalidate;
+these are **not GSP RPC identifiers**. `gsp/irqcmd.om` captures an immutable record,
+requires its exact sequence to acknowledge once, handles wrap/full/duplicate
+controls, and revokes without publishing an unacknowledged consumer. Queue
+acceptance and consumer acknowledgement are **not MMU/TLB completion**. UVM
+page-table/service implementation stays with the UvmOmega/UvmService lanes;
+no UVM ownership or hardware qualification is claimed here.
+
 
 ## Driver units (host-exercised)
 

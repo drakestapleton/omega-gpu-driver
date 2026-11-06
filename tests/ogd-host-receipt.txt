@@ -1,0 +1,132 @@
+omega-gpu-driver typed IRQ provider / composed model receipt
+Recorded 2026-11-06 UTC; original assignment dated 2026-11-05.
+Status: IMPLEMENTED and HOST_EXERCISED. Hardware QUALIFIED/MERGED/DEPLOYED: NOT_RUN.
+No /dev/nvidia* access, PCI binding, module change, reset or live service action.
+This receipt does not alter tests/irq-host-receipt.txt or transport-host-receipt.txt.
+
+Source stack
+  main baseline 56e7bc2b5981957fc4b9207bb854a20f6d257ece
+  foundation PR https://github.com/aien-dev/omega-gpu-driver/pull/9
+  foundation head 7479498051bbaed9686b73d8c3a35ec33d9cc00c
+  implementation branch feat/model-ogd-provider, stacked on that head
+Historical gates/W0 compiler (UNCHANGED):
+  omega-mv 397e67040fb74853c6814097fe02ae4e1ebd6f66
+  omc bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6
+Provider/new model compiler (tools/irq-omc.pin):
+  omega-mv 78122a72a7bb7129271088b30093e8b3b9b52f8d
+  omc 734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38
+  pending https://github.com/aien-dev/omega-mv/pull/1045
+  trust/guide dependency https://github.com/aien-dev/omega-harness/issues/184
+No combined compiler, pin replacement or assumption of merged trust changes.
+Oracle aienux a108b1144a064aa7b824374a622d627c6ba91fd1 (verification only).
+NVIDIA headers 580.173.02 / 20e4e6e19cc26ba47b5cbe23130a396be100c427 (verification only).
+Firmware input /lib/firmware/nvidia/580.173.02/gsp_ga10x.bin remains unmodified.
+QEMU-user 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18); NOT QEMU-system device evidence.
+
+Positive commands observed
+  env AIEN_IRQ_OMC=<lanes/omega-mv-vfioirq/seed/out/omc> \
+    taskset -c 10-14 nice -n 10 sh tools/getirqomc.sh
+    rc=0; matching prebuilt acquired as build/irq-omc.
+  taskset -c 10-14 nice -n 10 sh tools/buildogd.sh
+    rc=0; final line: build/ogd
+  taskset -c 10-14 nice -n 10 build/ogd model
+    rc=0; final line:
+    ogd MODEL PASS: sequencer, INIT_DONE, lockdown; revoke/synchronize/model-device-stop; published DMA retained
+  taskset -c 10-14 nice -n 10 sh tests/irqqueue_host.sh
+    rc=0; 15 exact independent wire/frame boundary cases, 10 compiling terminating mutants.
+    final: irqqueue_host: PASS 10 compiling terminating behavior mutants; physical transport/firmware/GB10 NOT_RUN
+  The following focused commands ran serially in one successful && chain (rc=0):
+    taskset -c 10-14 nice -n 10 sh tests/irqcmd_host.sh
+    taskset -c 10-14 nice -n 10 sh tests/ogd_host.sh
+    taskset -c 10-14 nice -n 10 sh tests/irqlease_host.sh
+    taskset -c 10-14 nice -n 10 sh tests/irqvfio_host.sh
+    taskset -c 10-14 nice -n 10 sh tests/transport_host.sh
+  Exact observed final lines:
+    irqcmd_host: PASS 5 compiling terminating behavior mutants; physical MMU/TLB completion NOT_RUN
+    ogd_host: PASS 6 compiling terminating composed behavior mutants; physical VFIO/GSP/GB10 NOT_RUN
+    irqlease_host: PASS 12 compiling terminating behavior mutants; physical IRQ/QEMU/GB10 NOT_RUN
+    irqvfio_host: PASS 10 compiling terminating behavior mutants; physical VFIO/GSP/GB10 NOT_RUN
+    transport_host: PASS 10 behavior mutants; hardware/kernel execution NOT_RUN
+  Positive counts preceding those lines: command queue12 cases; lease117 cases
+  (21 named); VFIO fixture21 cases. Composed native AND QEMU-user paths passed
+  exact 16-word observations, mode listing and seven explicit physical refusals each.
+  transport_host retained its original compiler pin and existing17 composed cases.
+
+Independent expected composed record (u64 LE; signed statuses biased by128):
+  [131,3,1,1,3,2,1,5,128,128,112,2,128,128,4,114]
+  service count3; IRQ lockdown3; queue lockdown1; sticky MMIO denial1;
+  three captured frames; two successfully handled/published consumers;
+  one sequencer delay5; revoke/sync success; premature idle -16;
+  exactly two host MMIO effects before lockdown; modeled device idle then close;
+  published DMA remains MMWQUAR4; late MMIO -14.
+
+Controls and what they establish
+  Ordered capture: immutable peer prefix, semantic handling before publication,
+  no repeated capture/ACK, no postpublication rollback, stale token/generation,
+  malformed checksum/length/lockdown and producer bounds fail closed.
+  Lease: admission revoked before backend effects; exact handler/wait retirement,
+  cancellation ACK versus completion, snapshots block synchronize; only exact
+  backend epoch/backing device-stop attestation allows close. Queued modeled
+  work progresses independently of IRQ disable. Lockdown denies old owners too.
+  Physical UAPI fixture: ptrace only our own memfd-owning child. Kernel ioctl
+  must actually return ENOTTY. Independent oracle validates exact packed
+  GET_REGION_INFO/GET_IRQ_INFO/SET_IRQS bytes, effect ordering and ownership,
+  then substitutes modeled responses. Kernel eventfd/read/write/wait/mmap remain
+  real. Count1..64, last-vector overflow, flags/index/argsz, bind/mask/unmask,
+  rollback, disable/cancel and ambiguous-close negatives are covered. No VFIO
+  device, real interrupt delivery, firmware or DMA engine is exercised.
+  Physical device stop intentionally returns -95; lease quarantines and retains.
+  Model command consumer: immutable five-word capture; exact-sequence once-only
+  ACK, full/wrap, stale/duplicate/nonmodel, live-storage corruption and revoke
+  retaining unconsumed records. This is NOT MMU/TLB completion.
+  Composed mutants are normal compiling/running programs, not compile/trap
+  failures: leaked snapshot, missing clear effect, MMIO after lockdown,
+  sequencer-as-lockdown, premature idle and post-lock handler admission.
+
+Development failures (not passes)
+  Initial build/ogd model returned1 without output: mapped boot emission was
+  attempted before a staged arena. Fixed by production arboot/arstage with
+  explicit synthetic model segments, not test helpers or a physical fallback.
+  Composed OM2 exposed old chan/gmmu.om local name big as reserved syntax:
+  renamed local/parameter to large, no API or algorithm change; UvmOmega agreed.
+  irqcmd first compile failed error16 (reserved field parameter), corrected word.
+  Initial live-alias test mutant failed compilation error12 (register pressure):
+  corrected to a compiling equivalent using a local offset; then detected by data.
+  No failed/invalid mutation is counted in the PASS totals above.
+
+Modeled boundary and remaining gates
+  All driver runtime/algorithm code is .om. Python ptrace/state-machine and
+  shell orchestration are verification-only, not production replacements.
+  Nominal abstract owners are serialized trusted-code capabilities, not linear
+  types, a sandbox, thread safety, crash containment or kernel ABI.
+  No physical GSP boot, device-stop authority, coherent DMA ownership/cache
+  maintenance, engine-specific core effects, WFI/membar completion, actual
+  BOOT_42 identity or nvrm client migration is established. UVM implementation
+  and service belong to UvmOmega/UvmService. NVIDIA signed firmware remains
+  an explicit outside dependency; CUDApp ROADMAP section1 BUILDING unchanged.
+
+Hardware runbook: NOT_RUN, no executable chip IRQ command exists in this candidate
+  build/ogd modes must contain only model/model-trace; default and physical
+  ident/boot/hello/exec refuse95. Never use model PASS as hardware permission.
+  First implement/qualify physical device-stop/coherency/firmware/engine effects
+  and freeze the full candidate, both compiler hashes and firmware input hashes.
+  Obtain Drake's fresh exclusive authorization covering exact device, service
+  stop/restore, VFIO binding, firmware execution, FLR/SBR and reboot. Historical
+  W0 approval is not this authorization; current GB20B W0 frozen-tree request
+  also excludes any build/ogd and is separate from this model-only candidate.
+  Only then follow window/README.md. Future authorized D2 entry command:
+    sh window/d2-pre.sh --go D2
+  DO NOT RUN it for this candidate. W4/W5 remain NOT_RUN (no physical modes).
+  Future physical IRQ receipt must include routed/raw sources, ACK-before-drain,
+  concurrent edge preservation, bounded overflow quarantine, no post-lock MMIO,
+  stale owners, revoke/sync/cancel/device-stop and retained uncertain DMA; restore
+  through existing W7/R. Qualification requires a dated chip receipt.
+
+Wolfram arithmetic/units evidence
+  {2^6,2^4,BitOr[2^6,2^4]} -> {64,16,80}
+  {5*8,FromDigits["101c",16],20+4*64,BitOr[4,32],BitOr[1,32],BitOr[1,8],BitOr[1,16],2*262144,8*40}
+    -> {40,4124,276,36,33,9,17,524288,320}
+  4096-4 ->4092 bytes (last aligned32-bit access offset)
+  {128-125,128-16,128+64}->{3,112,192} (test status wire bias)
+  UnitConvert[Quantity[1,"Seconds"],"Nanoseconds"] ->Quantity[1000000000,"Nanoseconds"]
+  {8*8,8*8+40}->{64,104} bytes (command trace status/capture record)

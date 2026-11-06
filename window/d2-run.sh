@@ -49,6 +49,8 @@ need_approval
 exec 9>>"$GB10_LOCK"
 flock -n 9 || die "$GB10_LOCK is held: something started a GPU job after the reboot"
 if [ "$(nv_modules)" -ne 0 ]; then die "nvidia is loaded: the hold-back did not take"; fi
+# Recheck after reboot, but only after recovery is armed and before any VFIO binding.
+[ "$STAGE" = D2 ] || has_mode exec || die "D3 needs build/ogd with a successful exact 'exec' mode"
 
 
 sudo -n sysctl -q kernel.panic=10 kernel.panic_on_oops=1
@@ -59,7 +61,6 @@ run_logged() {
 	printf '%s\n' "$o" | tee -a "$LOG"
 	[ "$rc" -eq 0 ] || die "$* exit $rc"
 }
-has_mode() { [ -x "$BUILD/ogd" ] && "$BUILD/ogd" modes 2>/dev/null | grep -qx "$1"; }
 
 sudo -n modprobe vfio-pci
 ischr "$VFIODEV/vfio" || die "/dev/vfio/vfio missing"
