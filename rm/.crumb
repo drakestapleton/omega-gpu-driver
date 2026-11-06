@@ -1,0 +1,20 @@
+{
+  "extensions": {
+    "generated": {
+      "children": [],
+      "children_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "compiled_at": "2026-11-06T07:53:17Z",
+      "compiler": "crumb-compile/1",
+      "digest": "sha256:be71681fbb7ccf3ca21b8a780935bda6bd436fa93425d9ebf360c38fa3a40eee",
+      "evidence_files": 0,
+      "evidence_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files": 0,
+      "generated_at_commit": "cd24fc75caa3efd554cce13599f743f341304000",
+      "source_tree": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "layer": "driver",
+  "name": "rm",
+  "purpose": "RM ioctl decoding, per-open namespaces and replay/model endpoint",
+  "schema_version": "1.0.0"
+}
