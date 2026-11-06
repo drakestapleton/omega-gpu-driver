@@ -102,6 +102,22 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `gsp/dispatch.om` (whole-stream prevalidation and explicit host sequencer execution; hardware refusal) | pinned vendor sequencer plus aienux sequencer | `tests/dispatch_diff.sh` | `tests/dispatch_mutants.sh` |
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
 | `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
+| `uvm/range.om`, `uvm/ring.om`, `uvm/resident.om`, `uvm/service.om`, `uvm/ioctl.om` (bounded UVM service, no device words) | first-party interval/residency policy, open-header field positions and host-cc measured ioctl ABI; Python is an independent test oracle only | `taskset -c 10-14 nice -n 10 python3 tests/uvms_check.py --mutants` | two compiling, terminating, byte-difference mutants per new unit |
+
+The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
+`feat/uvm-page-tables` at `4917e4e218e392526351e05b9169bd00679ac724`. It composes the
+**model-only** command queue from draft [#11](https://github.com/aien-dev/omega-gpu-driver/pull/11)
+(itself on #9), pinned at `b06b3f9a3dd1e74a3099350760cb3d26a3f33577`.
+`UVM_QUEUE_ROOT` locates a checkout containing that commit; the gate reads its committed queue
+units, not mutable working files. `UVM_OMC` must match #10's omc SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+`OGKM` locates the read-only 580.173.02 header checkout at
+`20e4e6e19cc26ba47b5cbe23130a396be100c427` for the `cc` offsetof oracle.
+Defaults match the lane checkouts; no driver binary or NVIDIA implementation is linked.
+See DESIGN section 6 for capacities, entry points, wire formats, refusals and the NOT_RUN chip runbook.
+The command queue accepts local replay/invalidate **records**, not physical GSP RPCs. An accepted or
+consumed record is not proof of a completed replay, TLB invalidate, coherence operation or safe physical
+memory reclamation. The ioctl dispatcher is a server-side model, not a Linux `/dev/nvidia-uvm` endpoint.
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,

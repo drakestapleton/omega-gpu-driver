@@ -229,3 +229,165 @@ instance with the decode in `tests/uvm_check.py`. That comparison has no command
 writing one that opens `/dev/nvidia*` would be a false runbook. Do not take
 `/tmp/aien-gb10.lock`. Host PASS is not chip qualification.
 
+## 6. Bounded UVM service (host model)
+
+This first-party seeded Omega service builds on section 5, not NVIDIA implementation code.
+It is not a kernel module, a Linux ioctl endpoint, or a hardware queue producer. The chip tier remains
+**NOT_RUN**. All implementation is `.om`; Python 3.12.3 and Ubuntu cc 13.3.0 are verification
+oracles only, never linked into the service. The local model queue is first-party Omega from draft
+#11 at `b06b3f9a3dd1e74a3099350760cb3d26a3f33577`, stacked on #9. This service branch is
+stacked on #10 at `4917e4e218e392526351e05b9169bd00679ac724`.
+
+### Entry points and bounded ownership
+
+One isolated service instance owns one VA space and one serialized producer/consumer pair.
+`screate`/`sdestroy` create/destroy that space; destroy refuses a nonempty range tree or pending
+fault/command records. Removal refuses unconsumed command records before touching PTEs. A space
+cannot be reused with stale faults. There is no concurrency, process-exit reclamation or physical
+completion proof in this model.
+
+Callers clear `sen` before each top-level batch/notification to own the bounded event output; the
+trace harness does so for every request. The ring indices, overflow latch and queue indices persist.
+
+`sadd(va,size,pa,policy)`, `ssplit(va)`, `smerge(base)` and `sremove(base,size)` maintain up to
+64 sorted, nonoverlapping ranges. `sfind(va)` traverses their implicit balanced binary-search tree.
+The array representation needs no allocator or pointer ownership. Split preserves policy and
+physical offset. Merge requires adjacent VA and PA intervals and identical policy. Remove requires
+the exact interval; callers split first for subrange removal. Removal unmaps installed 4K PTEs and
+clears residency/counter state. The section-5 16-page page-table pool is bounded and never reclaimed
+piecemeal; a new empty space resets it. This service uses 4K pages; section 5 separately supports
+64K/2M pages.
+
+Policy bits: 0 preferred location (CPU=0, GPU=1), 2:1 accessed-by mask (CPU=1, GPU=2),
+3 read duplication, 4 read-only, 5 cancel-on-fault. Other bits are refused. All addresses and sizes
+must be 4K-aligned and fit section 5's VA/PA windows; overlap returns UVEBUSY=3, misalignment
+UVEALIGN=2, capacity UVENOM=4, missing interval UVENOENT=5, bounds UVERANGE=6. The physical
+page-table pool cannot be aliased. A zero backing PA denotes an unbacked reservation and cancels
+faults rather than inventing physical memory.
+
+### Fault ring, pipeline and queue records
+
+`uvpkt` is the caller's 32-byte packet staging buffer. `fbpush` preserves every byte and advances
+monotonic PUT only if one of 16 entries is free. Full returns UVENOM and latches overflow;
+`fbrecover` clears it only after GET catches PUT. PUT wrap is refused. `fbbatch` stops at an
+invalid head without advancing GET; valid consumption clears the valid bit and advances GET.
+It deduplicates benign replayable faults by (4K VA page, access type), not fatal/nonreplayable
+packets. Queue pressure leaves the head intact for a later explicit retry. It does not silently
+discard queued faults when overflow occurs.
+
+`sservice` decodes using section 5's `fault.om`: disabled, nonreplayable, malformed-access or fatal
+faults yield UVFATAL=11. Missing/unbacked/cancel-policy ranges yield UVCANCEL=10. Read-only
+write/atomic faults are fatal. Successful faults build or update an actual section-5 PTE, update a
+128-entry residency ledger, emit invalidate then replay, and return UVREPLAY=9. A per-batch event
+contains six LE u64s: VA page, access, decision, PA, the actual installed PTE bytes, residency mask.
+Nonmapping decisions zero the final three fields.
+
+The connected #11 `iqcommand(op,seq,va,pa,flags)` format is five LE u64s (40 bytes), capacity 8:
+op=2 local invalidate descriptor, then op=1 local replay descriptor. Flags are the CPU/GPU residency
+mask. Sequence is nonzero and strictly increasing. These are deliberately **not** NVIDIA physical
+RPC IDs. `iqctake` captures an immutable consumer item and `iqcack(exact-sequence)` advances once.
+The service reserves two free slots and sequence/producer headroom before changing any PTE. It
+requires model mode and live state. A failed publication after a PTE change sets sticky `sqbad` and
+fatally refuses later faults; no rollback pretends the device never observed a mapping. There is no
+hardware effect adapter. Consuming/ACKing a record is not a TLB/replay completion receipt.
+
+### GB10 shared physical memory and access counters
+
+GB10 CPU and GPU share physical memory. Here migration changes the mapping permissions, logical
+residency and required coherence descriptors, **never copies data or changes backing PA**. A GPU
+write/atomic makes logical ownership GPU-only; CPU mappings must be invalidated by a future effect
+adapter before real replay. A read keeps CPU access for CPU-preferred/accessed-by-CPU/read-duplicate
+policy; otherwise GPU-only. Read duplication installs a read-only GPU PTE; a later write changes
+permissions on the same PA and drops CPU ownership. Permanent read-only policy never upgrades.
+These are model transitions, not measured cache coherency. No behavior is claimed for a discrete
+GPU needing physical migration/copies.
+
+`scnotify(limit)` consumes one NVC365 notification from `uvpkt`. It requires limit 1..65535,
+valid=1, virtual address type and coherent system aperture. Invalid entries are ignored; physical or
+unsupported-aperture entries are refused, not guessed. Decoded fields are page VA, 16-bit absolute
+count, CPU/GPU type and 20-bit tag. Unmapped/unresident pages return UVENOENT. It records the
+latest count; counts below the inclusive threshold are ignored. At/above threshold it runs the same
+read-fault pipeline; a CPU notification does not move a GPU-preferred page. This is an explicit
+threshold policy, not an assertion about hardware counter reset, sampling or scheduling semantics.
+
+### Server-side ioctl ABI
+
+`sidispatch(cmd,size)` reads `siab` and returns local UV status, `siolen`, and `siob` output bytes.
+It copies the exact-size input into output, modifies defined output fields, and writes `rmStatus`.
+Unknown commands or any wrong byte length return UVEINVAL with zero output length. No ioctl
+system call executes. One instance admits one registered GPU/VA-space pair. Initialization cannot
+repeat; flags 0 and 1 are supported, other flags are refused. UUID, client and nonnegative fd are
+validated as model identity, not as real RM authority.
+
+`siobject(handle,pa,size)` is the server's explicit trusted backing-capability input. External allocation
+mapping requires such a capability, registered GPU and VA space, matching client/fd/UUID, bounded
+offset and default mapping/cache/format attributes. An RM handle is never reinterpreted as a PA.
+No real RM object resolver is implemented or implied. FREE removes an exact range; GPU unregister
+refuses live ranges. Range groups issue monotonic IDs; no group-membership ioctl is in this scope.
+PAGEABLE_MEM_ACCESS reports this model's supported pageable policy, not the installed Linux driver's
+capability. Local errors map to NV_ERR_INVALID_ARGUMENT=31, INVALID_STATE=64 for permission,
+and IN_USE=23 for busy; success is NV_OK=0.
+
+All header references below are read-only NVIDIA open-gpu-kernel-modules **580.173.02**,
+commit `20e4e6e19cc26ba47b5cbe23130a396be100c427`. Only positions/numbers were used:
+
+| Command | Number | Host measured size/status offset | Source path:line |
+|---|---:|---|---|
+| UVM_INITIALIZE | 805306369 | 16 / 8 | `kernel-open/nvidia-uvm/uvm_linux_ioctl.h:28-38` |
+| UVM_REGISTER_GPU | 37 | 40 / 36 | `kernel-open/nvidia-uvm/uvm_ioctl.h:532-543` |
+| UVM_UNREGISTER_GPU | 38 | 20 / 16 | `kernel-open/nvidia-uvm/uvm_ioctl.h:548-554` |
+| UVM_CREATE_RANGE_GROUP | 23 | 16 / 8 | `kernel-open/nvidia-uvm/uvm_ioctl.h:381-387` |
+| UVM_MAP_EXTERNAL_ALLOCATION | 33 | 9264 / 9260 | `kernel-open/nvidia-uvm/uvm_ioctl.h:491-504` |
+| UVM_FREE | 34 | 24 / 16 | `kernel-open/nvidia-uvm/uvm_ioctl.h:509-515` |
+| UVM_REGISTER_GPU_VASPACE | 25 | 32 / 28 | `kernel-open/nvidia-uvm/uvm_ioctl.h:400-409` |
+| UVM_PAGEABLE_MEM_ACCESS | 39 | 8 / 4 | `kernel-open/nvidia-uvm/uvm_ioctl.h:556-562` |
+
+`uvm_ioctl.h:37-40` defines the Linux command encoding. `uvm_types.h:69-71,84-94` defines flags
+and mapping attributes. `src/common/sdk/nvidia/inc/class/clc365.h:36-41,59-79` defines the access
+counter type/address/aperture/address/tag/count/valid positions. Section 5 pins NVC369 fault fields.
+All ABI sizes and offsets are measured **only by host cc sizeof/offsetof** in
+`tests/uvms_offsets.c`; `tests/uvms-abi.txt` is its byte-exact fixture and the gate remeasures it.
+No vendor implementation code is copied.
+
+### Host acceptance and chip runbook
+
+Run `taskset -c 10-14 nice -n 10 python3 -u tests/uvms_check.py --mutants`.
+The Python oracle uses declarative interval lists and dictionary PTE/residency state rather than
+porting Omega's row shifts, page-table walk or binary search. It compares every output byte:
+ranges, fault decisions, installed PTE records, complete command ring, fault ring, monotonic indices,
+residency ledger, decoded access-counter fields and ioctl output. Fixed-seed 20261105 fuzz performs
+10,000 range operations; focused traces cover wrap/overflow/invalid-head/dedup, queue reservation and
+retry, permission changes, cancellation/fatal faults, thresholds and backing-capability refusals.
+Separate capacity traces exercise the range and page-table limits. Each ioctl has a positive case
+and bad-size negative; unknown-command and double-init are negative. Two compiling, terminating
+behavior mutants per new unit must produce byte differences. A flipped-output control must be
+rejected by the checker. The receipt is `tests/uvms-host-receipt.txt`.
+
+Derived sizing constants are recorded with their calculator source:
+WolframLanguageEvaluator `{16*32,16*40,2^30,2^31,2^32-1,2^20-1,FromDigits["30000001",16],
+BitOr[1,BitShiftLeft[2,1]],64*8*8}` -> `{512,640,1073741824,2147483648,4294967295,1048575,
+805306369,5,4096}`; and
+`{BitAnd[2^32-1,BitNot[2^12-1]],2^31+16*4096,2^64-3,2^16-1,64*8,128*3,16*6,256*36+48}`
+-> `{4294963200,2147549184,18446744073709551613,65535,512,384,96,9264}`.
+The independent cc result, not the final arithmetic expression, is authoritative for ioctl sizes.
+
+Chip runbook verdict: **NOT_RUN**. No window is authorized. Before a later run, the operator must
+authorize an exclusive window, a real kernel/instance install path, ownership of an isolated test
+VA space and a physical invalidate/replay adapter with completion and CPU/GPU coherence proof.
+The run would:
+
+1. Capture raw live NVC369 entries and GET/PUT/valid/overflow state without racing producer ownership.
+   Compare every decoded field and consumed index against the same immutable bytes in this decoder.
+2. Induce a missing 4K mapping, install the expected same-PA PTE and issue the real invalidate.
+   Compare pre-invalidate stale translation versus post-completion translation and read/write
+   permissions. A deliberately omitted invalidate is a negative control, not a successful run.
+3. Compare actual replay/cancel outcomes with the model, including a read-duplicate to write upgrade,
+   CPU/GPU visibility after coherence completion, and NVC365 threshold notifications. Verify backing
+   contents/PA are unchanged by modeled migration.
+4. Retain raw packet bytes, old/new PTEs, invalidate/replay completion evidence and negative-control
+   results. A submitted or ACKed model record alone cannot pass this tier.
+
+There is intentionally no command that opens a device or takes the GPU lock in this runbook.
+Linux kernel replacement, interrupt handling, hardware queue/cache effects, process isolation and
+GB10 qualification remain external integration/authorization gates; host parity does not satisfy them.
+
