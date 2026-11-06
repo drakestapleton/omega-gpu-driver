@@ -1,0 +1,6 @@
+{
+  "schema_version": "1.0.0",
+  "name": "uvm-page-tables",
+  "layer": "driver",
+  "purpose": "Blackwell VER3 GPU page tables, VA allocator, map/unmap and fault-buffer service policy"
+}

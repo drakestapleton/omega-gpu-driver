@@ -101,6 +101,7 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `gsp/profile.om`, `gsp/transport.om`, `gsp/notify.om`, `gsp/service.om` (checked mapped queue mechanism and caller pump; not production admission) | pinned vendor SWAP_RX/notification plus explicit host peer | `tests/transport_host.sh` | compiling transport/notification/service mutants plus generated-fence checker negative control |
 | `gsp/dispatch.om` (whole-stream prevalidation and explicit host sequencer execution; hardware refusal) | pinned vendor sequencer plus aienux sequencer | `tests/dispatch_diff.sh` | `tests/dispatch_mutants.sh` |
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
+| `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
@@ -270,6 +271,36 @@ values. The BOOT_0 architecture field (bits 28:24) is defined at nv_ref.h:129-13
 Development follows Human-Directed Agentic Engineering (HDAE): humans define goals, architecture, constraints, acceptance criteria, and stopping points; agents implement, execute checks, diagnose failures, and revise within those boundaries. Human review retains responsibility for claims, acceptance, and release decisions.
 
 For the documented method and a systems-software case study, see Gregory M. Kurtzer, [*Ginux: Building an Independent Kernel That Runs Linux Userspace through Human-Directed Agentic Engineering* (2026)](https://doi.org/10.5281/zenodo.23682548). This does not change the QEMU-only status or authorize any device action.
+
+## Unified memory page tables (2026-11-05)
+
+`uvm/` is a host page-table builder for the Blackwell VER3 format. It is HOST_EXERCISED. It is not a
+replacement for `chan/gmmu.om`, it has no device words, and it does not open `/dev/nvidia*`. Nothing
+in this section has run on GB10 hardware. Chip qualification is **NOT_RUN**.
+
+Host gate, cores 10-14:
+
+    taskset -c 10-14 nice -n 10 sh tests/uvm_diff.sh
+    taskset -c 10-14 nice -n 10 sh tests/mutants-uvm.sh
+
+The first command compiles with the assignment pin `omega-mv` `e5b32567`, omc sha256
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`, and checks the trace with
+`tests/uvm_check.py`. That checker does not call the Omega binary. It walks the dumped qwords,
+rebuilds each 32-byte fault packet, and recomputes every status. Observed 2026-11-05: exit 0,
+`uvm_check: PASS (503 lines, independent walk)`. The second command requires that baseline, refuses
+one flipped dump nibble, and kills five compiling mutants (PTE aperture shift, alignment guard,
+mapped-page overlap, non-replayable fault, reservation overlap). Observed 2026-11-05: exit 0,
+`mutants-uvm: PASS (baseline green, gate killed, 5 mutants killed)`.
+
+This gate does not use `tools/omc.pin`. That pin is the VFIO compiler. These units do not call
+`vfioctl` or `vfiomap`.
+
+Chip runbook: there is no command in this unit that may be pointed at the GPU. A later exclusive
+window can compare a 32-byte instance fault-buffer entry with `tests/uvm_check.py`'s decode only
+after omega-gpu-driver has a qualified page-table install path. That comparison is **NOT_RUN**.
+Do not open `/dev/nvidia*`, do not take `/tmp/aien-gb10.lock`, and do not treat the host PASS as
+qualification. The exact missing gate is Drake's exclusive window plus a qualified instance MMU
+install path. See `DESIGN.md` section 5.
 
 ## Licence
 

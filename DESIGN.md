@@ -179,3 +179,53 @@ production invalid-fd check binary sha256:
 The gate emits source-file and binary checksums on each run; those are compiler/host evidence only.
 No VFIO device was opened and no MMIO, DMA, reset, driver or service action was performed.
 Hardware and Linux-kernel execution: **NOT_RUN**.
+
+## 5. Unified memory page tables (2026-11-05)
+
+Status: **IMPLEMENTED and HOST_EXERCISED**. Hardware qualification is **NOT_RUN**. This section does
+not change sections 1-4 and does not install a page table on a device.
+
+`uvm/fmt.om`, `uvm/pt.om` and `uvm/fault.om` build Blackwell VER3 page tables, allocate a 2^28-byte
+window at VA 2^32, map and unmap 4 KiB, 64 KiB and 2 MiB pages, and decode one NVC369 32-byte fault
+packet. Field positions are cited from open-gpu-kernel-modules 580.173.02 (`dev_mmu.h`
+`NV_MMU_VER3_*`, `dev_fault.h` `NV_PFAULT_FAULT_TYPE_*`, `clc369.h` `NVC369_BUF_ENTRY_*`). No NVIDIA
+source is copied. `chan/gmmu.om` remains the channel port. These units use the `uv` prefix and must
+not be concatenated with `chan/`.
+
+The page-table pool is 16 pages of 4096 bytes at physical address 2^31. A leaf PTE sets bit 0. A
+page-directory entry leaves bit 0 clear and stores aperture SYS (2) at bits 2:1 and PCF 2 at bits
+5:3. The physical address is bits 51:12, except a 64 KiB PDE, whose address is bits 51:8. The PD0
+entry is 16 bytes: word 0 is the 64 KiB table or a 2 MiB PTE, word 1 is the 4 KiB table. A set valid
+bit in word 0 is a 2 MiB leaf, not a pointer.
+
+Constants, WolframLanguageEvaluator: `2^12 -> 4096`, `2^16 -> 65536`, `2^21 -> 2097152`,
+`2^31 -> 2147483648`, `16*4096 -> 65536`, `2^32 -> 4294967296`, `2^28 -> 268435456`,
+`2^57 -> 144115188075855872`, `2^52 -> 4503599627370496`,
+`BitAnd[2^52-1, BitNot[2^12-1]] -> 4503599627366400`,
+`BitAnd[2^52-1, BitNot[2^8-1]] -> 4503599627370240`.
+
+Fault service is a policy, not a device action. An invalid packet is ignored. A disabled packet, a
+non-replayable packet, or fault type 3 or above is fatal. A replayable fault whose VA has no
+reservation, or whose reservation has no physical page, is cancelled. A write to a read-only
+reservation is fatal. Otherwise the missing page is mapped from the reservation and the action is
+replay. A second fault on a page that replay already mapped does not write the table again.
+
+Host evidence is `tests/uvm_diff.sh` and `tests/mutants-uvm.sh`, both exit 0 on 2026-11-05, compiled
+with omc sha256 `2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`. The checker walks
+the dumped bytes itself. Overlap, misalignment, an out-of-window VA, a pool alias, a read-only
+write, an invalid packet and a non-replayable fault are refused. Five single-line mutants are
+killed, and one flipped dump nibble is refused.
+
+Chip runbook. Do not run a device command from this unit. It has no device words and no
+SET_PAGE_DIRECTORY path. Blocked on an exclusive Drake-authorized window and on a qualified
+instance-MMU install path in this driver. Until both exist, the chip tier stays **NOT_RUN**. The
+host commands that must stay green before that window are:
+
+    taskset -c 10-14 nice -n 10 sh tests/uvm_diff.sh
+    taskset -c 10-14 nice -n 10 sh tests/mutants-uvm.sh
+
+A future window, after that install path exists, compares one 32-byte fault-buffer entry from the
+instance with the decode in `tests/uvm_check.py`. That comparison has no command yet, because
+writing one that opens `/dev/nvidia*` would be a false runbook. Do not take
+`/tmp/aien-gb10.lock`. Host PASS is not chip qualification.
+
