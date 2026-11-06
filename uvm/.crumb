@@ -1,0 +1,20 @@
+{
+  "extensions": {
+    "generated": {
+      "children": [],
+      "children_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "compiled_at": "2026-11-06T07:53:17Z",
+      "compiler": "crumb-compile/1",
+      "digest": "sha256:f799c771e1226f557741454f12c92500e0191016acc804844d9244e2a5a711f4",
+      "evidence_files": 0,
+      "evidence_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "files": 10,
+      "generated_at_commit": "cd24fc75caa3efd554cce13599f743f341304000",
+      "source_tree": "sha256:33115b8df5ddf1342e41e6c6aace9e23a9048a4f05c92369f256d4078334a9d6"
+    }
+  },
+  "layer": "driver",
+  "name": "uvm-page-tables",
+  "purpose": "Blackwell VER3 GPU page tables, VA allocator, map/unmap and fault-buffer service policy",
+  "schema_version": "1.0.0"
+}

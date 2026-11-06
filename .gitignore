@@ -2,3 +2,4 @@ build/
 qemu/bench/initramfs.cpio.gz
 qemu/bench/run.??????
 qemu/bench/root.??????
+tests/__pycache__/

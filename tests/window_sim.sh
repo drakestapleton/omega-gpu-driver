@@ -363,6 +363,34 @@ CASE=d3noogd;     echo "case $CASE: D3 without build/ogd"; mkroot $CASE
 D3_CMD="make chip-gates" run_window "$S" sh window/d2-pre.sh --go D3
 check "refused" "grep -q 'cmd exit 1' $S/st/events"; untouched
 
+for capability in model suffix failed; do
+	CASE=d3$capability; echo "case $CASE: D3 requires successful exact exec capability"; mkroot "$CASE"
+	before=$(cat "$S/st/35b")
+	case $capability in model) advertised='model\nmodel-trace'; queryrc=0 ;; suffix) advertised=exec-extra; queryrc=0 ;; failed) advertised=exec; queryrc=1 ;; esac
+	printf '#!/bin/sh\n[ "$1" = modes ] || exit 95\nprintf "%%b\\n" "%s"\nexit %s\n' "$advertised" "$queryrc" > "$S/build/ogd"
+	chmod +x "$S/build/ogd"
+	D3_CMD="make chip-gates" run_window "$S" sh window/d2-pre.sh --go D3
+	check "D3 capability refused before disruption" "grep -q 'cmd exit 1' $S/st/events && grep -q \"successful exact 'exec' mode\" $(L)/*-pre.log"
+	untouched; boots 0
+	check "original server retained" "[ '$before' = \"\$(cat $S/st/35b)\" ] && kill -0 '$before'"
+	check "no VFIO binding" "! grep -q 'bind vfio-pci' $S/st/events"
+	check "no D3 command or restore-path persisted" "[ ! -e $(L)/d3-cmd ] && [ ! -e $(L)/restore-path ]"
+done
+
+CASE=d3exec; echo "case $CASE: successful exact exec capability reaches D3"; mkroot "$CASE"
+cat > "$S/build/ogd" <<'EOF'
+#!/bin/sh
+case $1 in
+modes) echo exec ;;
+exec) echo "ogd exec" >> "${OWNDRIVER_WINDOW_ROOT:?}/st/events" ;;
+*) exit 95 ;;
+esac
+EOF
+chmod +x "$S/build/ogd"
+D3_CMD="make chip-gates" run_window "$S" sh window/d2-pre.sh --go D3
+check "D3 exec ran in isolated simulator" "grep -q '^ogd exec$' $S/st/events"
+boots 2; restored
+
 CASE=stale;       echo "case $CASE: boot unit left over with no state"; mkroot $CASE
 cp "$R/window/aien-owndriver-window.service" "$S/etc/systemd/system/"; touch "$S/st/unit-enabled"
 boot_power_on "$S" 1

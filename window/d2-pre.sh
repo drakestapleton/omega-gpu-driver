@@ -91,7 +91,7 @@ fi
 case $STAGE in D2 | D3) ;; *) die "stage must be D2 or D3" ;; esac
 need_approval
 # build/ogd is optional: without it the window runs W2, W3 (build/w0), W7 and R, and logs the driver steps NOT_RUN.
-[ "$STAGE" = D2 ] || [ -x "$BUILD/ogd" ] || die "D3 needs build/ogd with an 'exec' mode"
+[ "$STAGE" = D2 ] || has_mode exec || die "D3 needs build/ogd with a successful exact 'exec' mode"
 case ${RESTORE_PATH:-reboot} in
 reboot) rm -f "$RPATH" ;;
 rebind) echo rebind > "$RPATH" ;;

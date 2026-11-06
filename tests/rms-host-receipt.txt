@@ -1,0 +1,123 @@
+HOST_MODEL acceptance; no hardware qualification. Home path normalized to ~.
+
+$ env AIEN_TEST_CPUS=10-14 RM_OMC=~/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+rc=0
+RM compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM endpoint source SHA256 dacb0583257149d5c6030fadc66387411ea7383a21d1d0f09c69d954dc29b168
+RM endpoint ELF SHA256 5541aa78fd6e740bfda106a6c14523c0d285cd2dc03cfd791a15214778e74bb4
+RM vendor 580.173.02 layout oracle PASS
+RM handle differential / fake CUSE kernel PASS
+RM independent model red control PASS (deliberate mismatch rejected)
+CUDApp RM alloc/control/free fake consumer PASS
+RM GSP frame publication / refusal rollback PASS (host model, not firmware completion)
+RM worker fd isolation / dead-worker SIGPIPE / surviving peer PASS
+RM mutant stale-handle KILLED
+RM mutant wrong-parent KILLED
+RM mutant size-off-by-one KILLED
+RM mutant cascade-skip KILLED
+RM mutant status-map KILLED
+RM mutant cross-client KILLED
+RM mutant unknown-escape KILLED
+RM mutant double-free KILLED
+RM mutant oversized-payload KILLED
+RM mutant control-object-class KILLED
+RM endpoint HOST_EXERCISED PASS; CHIP/LIVE_RM/VFIO NOT_RUN
+
+$ env AIEN_TEST_CPUS=10-14 RM_OMC=~/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client
+rc=0
+RM serving compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM serving source SHA256 dacb0583257149d5c6030fadc66387411ea7383a21d1d0f09c69d954dc29b168
+RM serving ELF SHA256 5541aa78fd6e740bfda106a6c14523c0d285cd2dc03cfd791a15214778e74bb4
+RM fixture provenance/checksum and explicit-mode negative controls PASS
+RM serving Python differential HOST_MODEL PASS
+RM serving red control KILLED
+UNMODIFIED CUDApp nvrm open/alloc/control/map/free HOST_MODEL PASS; GPU_BACKING/DOORBELLS NOT_RUN
+RM serving mutant ownership KILLED
+RM serving mutant map-overlap KILLED
+RM serving mutant range-limit KILLED
+RM serving mutant stale-handle KILLED
+RM serving mutant double-free KILLED
+RM serving mutant cascade-pages KILLED
+RM serving mutant token-forgery KILLED
+RM serving mutant cross-client KILLED
+RM serving mutant partial-unmap KILLED
+RM serving HOST_MODEL PASS; GPU_BACKING/DOORBELLS/CHIP NOT_RUN
+
+Final serving gate after adding explicit source-pin/clean-tree assertions:
+$ env AIEN_TEST_CPUS=10-14 RM_OMC=~/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client
+rc=0
+RM serving compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM serving source SHA256 dacb0583257149d5c6030fadc66387411ea7383a21d1d0f09c69d954dc29b168
+RM serving ELF SHA256 5541aa78fd6e740bfda106a6c14523c0d285cd2dc03cfd791a15214778e74bb4
+RM fixture provenance/checksum and explicit-mode negative controls PASS
+RM serving Python differential HOST_MODEL PASS
+RM serving red control KILLED
+UNMODIFIED CUDApp source pin 16f11c47fa9587349b607d5ed174113b6fc9b504 tracked tree clean PASS
+UNMODIFIED CUDApp nvrm open/alloc/control/map/free HOST_MODEL PASS; GPU_BACKING/DOORBELLS NOT_RUN
+RM serving mutant ownership KILLED
+RM serving mutant map-overlap KILLED
+RM serving mutant range-limit KILLED
+RM serving mutant stale-handle KILLED
+RM serving mutant double-free KILLED
+RM serving mutant cascade-pages KILLED
+RM serving mutant token-forgery KILLED
+RM serving mutant cross-client KILLED
+RM serving mutant partial-unmap KILLED
+RM serving HOST_MODEL PASS; GPU_BACKING/DOORBELLS/CHIP NOT_RUN
+
+Oracle tools: cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; Python 3.12.3; bubblewrap 0.9.0. These are test-only dependencies, not endpoint runtime replacements.
+
+Final source after fixing a reproduced UVM collection defect:
+Base #14: 742afd90714cece893f66ca91a9b11201efee7f2.
+OGKM 580.173.02 reference: 20e4e6e19cc26ba47b5cbe23130a396be100c427.
+The bounded UVM mapping initially survived its RM backing free. Boxed
+python3 -u tests/rms_check.py exited 1 with
+AssertionError: ('UVM mapping survived backing free', 52).
+Collection now clears dependent UVM ranges and invalidates a freed VAS;
+the new regression and compiling uvm-cascade mutant exercise this repair.
+
+$ env AIEN_TEST_CPUS=10-14 RM_OMC=~/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+rc=0
+RM compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM endpoint source SHA256 c2fcf42b5e4ee7444d1a4b543f6ae2685560d598acabe97fe9b9aa2337795267
+RM endpoint ELF SHA256 6ea1258781a3081a4d45dfa5cd9265c9015dc7b17d33b2606b155269f775c795
+RM vendor 580.173.02 layout oracle PASS
+RM handle differential / fake CUSE kernel PASS
+RM independent model red control PASS (deliberate mismatch rejected)
+CUDApp RM alloc/control/free fake consumer PASS
+RM GSP frame publication / refusal rollback PASS (host model, not firmware completion)
+RM worker fd isolation / dead-worker SIGPIPE / surviving peer PASS
+RM mutant stale-handle KILLED
+RM mutant wrong-parent KILLED
+RM mutant size-off-by-one KILLED
+RM mutant cascade-skip KILLED
+RM mutant status-map KILLED
+RM mutant cross-client KILLED
+RM mutant unknown-escape KILLED
+RM mutant double-free KILLED
+RM mutant oversized-payload KILLED
+RM mutant control-object-class KILLED
+RM endpoint HOST_EXERCISED PASS; CHIP/LIVE_RM/VFIO NOT_RUN
+
+$ env AIEN_TEST_CPUS=10-14 RM_OMC=~/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client
+rc=0
+RM serving compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM serving source SHA256 c2fcf42b5e4ee7444d1a4b543f6ae2685560d598acabe97fe9b9aa2337795267
+RM serving ELF SHA256 6ea1258781a3081a4d45dfa5cd9265c9015dc7b17d33b2606b155269f775c795
+RM fixture provenance/checksum and explicit-mode negative controls PASS
+RM serving Python differential HOST_MODEL PASS
+RM/UVM mapped-range and VAS cascading free PASS
+RM serving red control KILLED
+UNMODIFIED CUDApp source pin 16f11c47fa9587349b607d5ed174113b6fc9b504 tracked tree clean PASS
+UNMODIFIED CUDApp nvrm open/alloc/control/map/free HOST_MODEL PASS; GPU_BACKING/DOORBELLS NOT_RUN
+RM serving mutant ownership KILLED
+RM serving mutant map-overlap KILLED
+RM serving mutant range-limit KILLED
+RM serving mutant stale-handle KILLED
+RM serving mutant double-free KILLED
+RM serving mutant cascade-pages KILLED
+RM serving mutant token-forgery KILLED
+RM serving mutant cross-client KILLED
+RM serving mutant partial-unmap KILLED
+RM serving mutant uvm-cascade KILLED
+RM serving HOST_MODEL PASS; GPU_BACKING/DOORBELLS/CHIP NOT_RUN

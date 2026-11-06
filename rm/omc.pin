@@ -1,0 +1,4 @@
+# Inherits #10/#12 seeded service pin, already declared by the #13 base README.
+# Does not replace the historical VFIO build pin or the UVM eventfd compiler pin.
+OMEGA_COMMIT=e5b32567a7aff3ce594e3254a622a846a6cd190b
+OMC_SHA256=2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f

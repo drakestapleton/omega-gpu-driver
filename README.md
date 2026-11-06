@@ -6,10 +6,15 @@ replay units below are IMPLEMENTED and HOST_EXERCISED with exact binary parity a
 Nothing has run on GB10 hardware; nothing here is QUALIFIED. No NVIDIA kernel driver replacement is deployed.**
 
 Parent: [aien-dev/omega-mv](https://github.com/aien-dev/omega-mv), the seeded Omega compiler. This repo
-pins one omega-mv commit and the sha256 of the `omc` it births (`tools/omc.pin`). The pin is currently
-the draft branch `feat/vfio-dma-bar` (omega-mv#890, commit `397e6704`, on #878 `feat/vfio-device-calls`).
-It adds the `vfioctl` and `vfiomap` words plus IOMMU_MAP_DMA/UNMAP_DMA and the writable `vfiomapw` this
-driver needs. The pin moves to omega-mv main after those PRs are reviewed and merged.
+keeps two explicit compiler pins. Historical gates and W0 stay on
+`tools/omc.pin`: `397e67040fb74853c6814097fe02ae4e1ebd6f66`,
+SHA-256 `bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`
+(pending omega-mv#878/#890). New provider/model gates and `build/ogd` use
+`tools/irq-omc.pin`: `78122a72a7bb7129271088b30093e8b3b9b52f8d`,
+SHA-256 `734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`
+(draft [omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045)).
+That extension adds typed `eventfd`/`vfioirq` effects; its trust change still
+requires review. Neither compiler dependency is silently treated as merged.
 
 `DESIGN.md` records the proposed isolation/submit/cache model and the implemented, host-exercised owned
 DMA-window lifecycle. Hardware execution and the Linux-kernel replacement remain NOT_RUN.
@@ -81,10 +86,200 @@ Every QEMU boot and test command runs under `nice -n 19 taskset -c "${AIEN_TEST_
 cores 10-14, which the shared Spark reserves for its live service; set it to use other cores,
 e.g. `AIEN_TEST_CPUS=0-3 KERNEL=... sh qemu/test.sh`.
 
-## Driver units (host-exercised ports of aienux PR #441 C)
+### Complete host suite
 
-Each unit is a `.om` port of one aienux reference file; each gate compares the `.om` output with the C
-reference byte for byte, and each mutant script changes one line at a time and requires the gate to fail.
+The suite entrypoint runs every `tests/*.sh` gate except itself, fails closed on the
+first failure, and retains each gate's output and return code in
+`build/host-tests/`. It never opens a GPU device. Set all oracle paths explicitly:
+
+Every host/sim/differential/mutant invocation, including older recipes below,
+must run inside a device-free namespace:
+`bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 <command>`.
+It supplies a minimal `/dev`, hiding host NVIDIA, VFIO and CUSE nodes. Do not
+rerun a failing sim outside it; a sim that requires a physical node is defective.
+This wrapper does not authorize hardware or replace the separate window gate.
+
+```sh
+# tools/getomc.sh also accepts AIEN_OMC=<matching prebuilt compiler>.
+sh tools/getomc.sh
+# tests/run.sh separately acquires/verifies tools/irq-omc.pin; AIEN_IRQ_OMC
+# may name the matching prebuilt compiler. It never replaces build/omc.
+AIENUX=<aienux-at-a108b1144a064aa7b824374a622d627c6ba91fd1> \
+OGKM=<open-gpu-kernel-modules-at-20e4e6e19cc26ba47b5cbe23130a396be100c427> \
+FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin \
+AIEN_TEST_CPUS=10-14 bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 sh tests/run.sh
+```
+
+The explicit CPU override above is for the CUDA-stack host-only assignment; choose
+the currently authorized CPU list elsewhere. The historical gate compiler remains
+`omega-mv@397e67040fb74853c6814097fe02ae4e1ebd6f66`, SHA-256
+`bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`.
+The corrected aienux oracle is the existing arena/RPC gate pin, not its older
+`c5bb3a4b` predecessor. These checkouts and installed firmware are verification
+oracles only: nothing from them is linked into the Omega driver. The suite needs
+Linux/AArch64, shell, Python 3, C compiler, binutils, coreutils, git, `qemu-aarch64`,
+`bwrap` (acceptance used bubblewrap0.9.0), and permission to ptrace a child process.
+Ptrace is used only by the independent
+memfd/UAPI verifier; it neither opens a GPU nor attaches to an unrelated process.
+There is no custom GitHub Actions host workflow in this revision; the observed
+CodeQL run was successful. Local host results do not claim CI execution.
+
+### GSP interrupt service model
+
+`gsp/irq.om` implements the next host-only interrupt milestone with an independent
+in-image peer in `gsp/irqsim.om`. Pending sources are the intersection of status,
+interrupt mask and host destination. SWGEN0 is acknowledged **before** draining
+the event queue, never after: a new edge during the drain or at the final status
+read remains pending. A bounded caller budget, inactive runtime PM, stale
+generation, peer failure and unsupported sources fail closed. HALT and other
+sources are retained and quarantined, not falsely claimed as CrashCat/ECC
+handling. A lockdown notification ends the drain without any further register
+access or masking. Initialization is one-shot: no reset/rearm/reclaim or global
+idle authority is introduced.
+
+The source contract is NVIDIA open-gpu-kernel-modules 580.173.02 at
+`20e4e6e19cc26ba47b5cbe23130a396be100c427`:
+`kernel_gsp_tu102.c:1188-1203`, `kernel_falcon_ga102.c:318-320`,
+and `dev_falcon_v4.h:26-35`. Bit constants were checked with
+`WolframLanguageEvaluator: {2^6,2^4,BitOr[2^6,2^4]} -> {64,16,80}`.
+The independent C referee is test-only, not a runtime implementation. The model
+injects finite queues, one concurrent edge, peer errors and lockdown; it is not
+GSP firmware emulation. This isolated historical gate retains its own explicit seam.
+
+Run `bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/irq_host.sh`. It checks exact output
+against that referee, explicit boundary expectations, every byte-sized raw IRQ
+status against routing-mask combinations, and compiling behavior mutants.
+This historical fixture rejects physical mode before seam access. Its immutable
+receipt is `tests/irq-host-receipt.txt`. The composed successor and narrower
+physical-provider fixture evidence are described below, not retroactively added
+to that receipt.
+
+#### IRQ hardware runbook / blocked gate
+
+`build/ogd` now exists, but advertises **only `model` and `model-trace`**.
+Its default and every physical command refuse with status 95. It has no physical
+`ident`, `boot`, `hello` or `exec` admission. D3 preflight and the post-reboot runner
+require a successful mode query containing exactly `exec`, before VFIO binding.
+A model-only executable, suffix match or failed query is refused. D2's optional
+driver steps remain NOT_RUN. These predicates do not grant a hardware window.
+
+The typed IRQ lease and provider below are implemented and host-exercised.
+Physical device-stop attestation, coherent mapped RPC, actual firmware/engine
+execution and safe physical DMA reclamation are **not** supplied. In particular,
+the physical provider returns `-95` for device stop, quarantines and retains its
+mapping/registration; IRQ disable, cancellation, eventfd readiness or semaphore
+progress never substitutes for a device-specific idle proof.
+
+1. Before a chip attempt, implement and qualify the missing device-stop,
+   coherency/cache, firmware/engine execution and physical composition boundaries.
+   Preserve acknowledgement-before-drain, ordered immutable consumption,
+   lockdown's no-register-access rule and retained published backing. Rehearse
+   positives and negative controls against an independent modeled/QEMU device.
+2. Freeze that composed candidate, its compiler and firmware hashes. Obtain
+   Drake's fresh exclusive-window approval explicitly covering service
+   stop/restore, VFIO binding, firmware execution, FLR/SBR and reboot. The
+   historical W0 identity permission is not this approval.
+3. Follow `window/README.md` rather than issuing ad hoc bind/module commands.
+   Its D2 entry command is `sh window/d2-pre.sh --go D2` and has real reboot,
+   reset and service effects. **Do not run it for this model-only candidate.**
+   Today W4/W5 still report NOT_RUN because this launcher has no physical modes.
+4. In an authorized future candidate, record delivered/routed IRQ sources,
+   ack-before-drain ordering, a preserved concurrent edge, bounded overflow
+   quarantine, lockdown cessation and fault/teardown behavior. Restore through
+   the window's existing R path. Only a dated chip receipt can qualify those
+   effects; this change leaves that tier NOT_RUN and does not promote any
+   ROADMAP nvidia.ko status.
+
+### Composed host model and typed IRQ provider (2026-11-05)
+
+Build with `taskset -c 10-14 nice -n 10 sh tools/buildogd.sh`, or `sh build.sh`.
+`tools/ogd.units` is the production-only composition manifest: no test driver,
+C referee, Python runtime or UVM implementation is linked into `build/ogd`.
+Run `bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 build/ogd model`;
+`model-trace` emits the same path's binary observations under the same wrapper.
+The synthetic endpoint starts before INIT_DONE, using explicit synthetic arena
+segments; it is **not** signed firmware, Falcon/GSP firmware emulation or a
+physical fallback. `tests/ogd_host.sh` independently checks native and QEMU-user
+results and compiling behavior mutants.
+
+Implemented boundaries:
+
+* `gsp/transport.om` splits immutable capture/validation (`qtstage`), semantic
+  handling (`qthandled`) and exactly-once consumer publication (`qtfinish`).
+  `gsp/irqqueue.om` drives the existing `drvstep` through that held capture.
+  Its sequencer result 2 means work was dispatched, **not** IRQ lockdown.
+  Lockdown is only an actual validated engaging wire event, and is not published
+  as a successfully handled consumer. Failures quarantine; no cursor rollback,
+  semantic retry or reclaim is inferred after an uncertain store.
+* `gsp/irqtypes.om`, `irqlease.om` and `irqprovider.om` bind a lease and MMIO span
+  to one generation/backing identity. Serialized handler/waiter owners retire
+  exactly once; stale owners, duplicate close, invalid alignment/range and
+  post-lockdown MMIO are denied. These nominal types are not process isolation,
+  compiler-enforced linearity or a concurrent/thread-safe implementation.
+* Revoke closes admission **before** disable/cancel/device-stop requests.
+  Synchronize requires acknowledged disable/cancel and no handlers, waiters or
+  held captures. Quiescence is a separate backend-owned attestation of the exact
+  revoke epoch/backing, after independently modeled queued/device work ends.
+  Only then can the interrupt span/event source close. Published DMA is retained.
+* `gsp/irqvfio.om` is the real Omega UAPI backend: borrowed proven device fd,
+  checked BAR region, checked IRQ index/vector range/capabilities, owned nonblocking
+  eventfd, bind/mask/unmask/disable and wait cancellation. Bind and mask are not
+  atomic; pre-enable notifications are hints, not handler admission/completion.
+  Ambiguous registration/disable/close failures retain ownership; close is never
+  retried against a possibly reused numeric fd. The provider never opens a path,
+  binds a PCI device, resets it or closes its borrowed device fd.
+* `tests/irqvfio_ref.py` is verification-only. It intercepts its own child's VFIO
+  requests on that child's memfd, verifies real kernel ENOTTY, then supplies an
+  independent modeled UAPI response. Actual eventfd/read/write/wait/mapping
+  operations remain kernel operations. This exercises packed UAPI/ownership and
+  failure order, **not** a physical VFIO device, GSP or QEMU-system device.
+* `gsp/irqctl.om` composes existing IRQ policy, ordered receive and typed owners.
+  Lockdown is sticky before cleanup and forbids later MMIO. The composed model
+  handles a CPU sequencer, INIT_DONE, then engaging lockdown; it revokes,
+  synchronizes, observes premature idle refusal, waits for modeled device work,
+  closes only interrupt storage and retains the published/quarantined DMA arena.
+
+Focused gates (all verification-only):
+
+| Gate | Independent positive/boundary cases | Compiling behavior mutants |
+|---|---:|---:|
+| `tests/irqqueue_host.sh` | 15 | 10 |
+| `tests/irqlease_host.sh` | 117, including 21 named boundaries | 12 |
+| `tests/irqvfio_host.sh` | 21 | 10 |
+| `tests/ogd_host.sh` | native and QEMU-user composition, 7 physical refusals each | 6 |
+| `tests/irqcmd_host.sh` | 12 | 5 |
+
+Current receipt: `tests/ogd-host-receipt.txt`. Hardware tier remains **NOT_RUN**.
+
+#### Remaining CUDA-stack driver gaps and next reachable item
+
+Against CUDApp `ROADMAP.md` section 1 at `575ba1884e91abf5c62c3dbc8229975d5fa2531b`,
+the `nvidia.ko` row remains BUILDING: unread physical BOOT_42 identity, no
+authorized chip window, physical firmware/engine boot and coherent RPC/DMA/IRQ
+qualification absent, and the `nvrm/` client still uses NVIDIA ioctls. This model
+does not migrate that client or qualify either other driver track. The
+`nvidia-uvm.ko` row likewise remains BUILDING: a physical MMU/TLB/fault/replay
+service and its coherency/lifetime/completion evidence are still required.
+Signed NVIDIA GSP firmware remains an explicit outside dependency by design;
+display modules are outside this compute-driver slice.
+
+The next host-reachable UVM handoff has **started and is exercised**:
+`iqcommand(op,seq,va,pa,flags)` admits an ordered eight-record model queue with
+five little-endian u64 fields (40 bytes). Local op 1 is replay and op 2 invalidate;
+these are **not GSP RPC identifiers**. `gsp/irqcmd.om` captures an immutable record,
+requires its exact sequence to acknowledge once, handles wrap/full/duplicate
+controls, and revokes without publishing an unacknowledged consumer. Queue
+acceptance and consumer acknowledgement are **not MMU/TLB completion**. UVM
+page-table/service implementation stays with the UvmOmega/UvmService lanes;
+no UVM ownership or hardware qualification is claimed here.
+
+
+## Driver units (host-exercised)
+
+Existing units port aienux PR #441 C or pinned vendor contracts. Each gate compares
+Omega output with an independent test-only reference; mutants require observable
+behavioral disagreement, not a compiler or setup failure.
 
 | Unit | Ported from | Gate | Mutants |
 |---|---|---|---|
@@ -101,6 +296,48 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `gsp/profile.om`, `gsp/transport.om`, `gsp/notify.om`, `gsp/service.om` (checked mapped queue mechanism and caller pump; not production admission) | pinned vendor SWAP_RX/notification plus explicit host peer | `tests/transport_host.sh` | compiling transport/notification/service mutants plus generated-fence checker negative control |
 | `gsp/dispatch.om` (whole-stream prevalidation and explicit host sequencer execution; hardware refusal) | pinned vendor sequencer plus aienux sequencer | `tests/dispatch_diff.sh` | `tests/dispatch_mutants.sh` |
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
+| `gsp/irq.om`, `gsp/irqsim.om` (bounded GSP IRQ drain policy and explicit model; no physical IRQ provider) | pinned vendor pending/ack/lockdown contract and independent C referee | `tests/irq_host.sh` | 14 compiling behavior mutants in the same gate |
+| `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
+| `uvm/range.om`, `uvm/ring.om`, `uvm/resident.om`, `uvm/service.om`, `uvm/ioctl.om` (bounded UVM service, no device words) | first-party interval/residency policy, open-header field positions and host-cc measured ioctl ABI; Python is an independent test oracle only | `taskset -c 10-14 nice -n 10 python3 tests/uvms_check.py --mutants` | two compiling, terminating, byte-difference mutants per new unit |
+| `uvm/endpoint.om`, `uvm/notify.om` (per-open CUSE worker transport and nominal model-fault eventfd binding) | first-party Omega, Linux FUSE/CUSE ABI measured by host cc; Python fake kernel and C consumer are test-only | `taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants` | exact-size, cross-client routing, stale handle, inherited fd, dead-worker SIGPIPE, notification count and closed-token mutants |
+| `rm/{ioctl,handles,memory,model,uvmclient,import,dispatch,endpoint}.om` (RM escape serving and token-imported per-open CUSE namespaces; explicit HOST_MODEL only) | NVIDIA 580.173.02 ABI/routes and labeled fixture, existing `chan/params.om`/`gsp/rpc.om`; independent Python model and unmodified CUDApp client | `tests/rme_check.py --mutants` and `tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client` under the device-hiding command below | ten structural and ten serving compiling mutants, independent-model red controls and fixture rejection |
+
+
+The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
+`feat/uvm-page-tables` at `4917e4e218e392526351e05b9169bd00679ac724`. It composes the
+**model-only** command queue from draft [#11](https://github.com/aien-dev/omega-gpu-driver/pull/11)
+(itself on #9), pinned at `b06b3f9a3dd1e74a3099350760cb3d26a3f33577`.
+`UVM_QUEUE_ROOT` locates a checkout containing that commit; the gate reads its committed queue
+units, not mutable working files. `UVM_OMC` must match #10's omc SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+`OGKM` locates the read-only 580.173.02 header checkout at
+`20e4e6e19cc26ba47b5cbe23130a396be100c427` for the `cc` offsetof oracle.
+Defaults match the lane checkouts; no driver binary or NVIDIA implementation is linked.
+See DESIGN section 6 for capacities, entry points, wire formats, refusals and the NOT_RUN chip runbook.
+The command queue accepts local replay/invalidate **records**, not physical GSP RPCs. An accepted or
+consumed record is not proof of a completed replay, TLB invalidate, coherence operation or safe physical
+memory reclamation. The ioctl dispatcher is a server-side model, not a Linux `/dev/nvidia-uvm` endpoint.
+
+The endpoint follow-on is `feat/uvm-endpoint`, stacked on draft
+[#12](https://github.com/aien-dev/omega-gpu-driver/pull/12) at
+`e7aa07f34f5156b0ae129378f4aa46df6be11375`. `uvm/endpoint.om` carries the eight
+ioctls through `sidispatch` in isolated, forked workers, one namespace per open
+file description. Duplicated/inherited fds deliberately share their namespace;
+independent opens do not. The production transport is entirely `.om`, not a C
+or Python fallback. Its additional compiler dependency is draft
+[omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045), source
+`78122a72a7bb7129271088b30093e8b3b9b52f8d`, omc SHA256
+`734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`,
+for host `eventfd`. The older service/page-table compiler pins remain unchanged.
+
+The endpoint gate exercises real Omega processes, sockets and eventfd against an
+independent fake-kernel byte oracle and two concurrent client processes. It never
+opens a device. `--emit-dir /tmp/omega-uvm-endpoint` retains passed binaries for the
+separately authorized CUSE runbook in DESIGN section 7. The real CUSE ioctl hop is
+**NOT_RUN** (`/dev/cuse` is absent); trusted RM backing resolution, physical IRQ/
+TLB effects, hardware-safe teardown and chip qualification are **NOT_RUN**.
+`--cuse` never invents a backing PA, so MAP refuses without trusted RM ownership.
+Nothing installs `/dev/nvidia-uvm`, replaces a module, or closes the ROADMAP row.
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
@@ -126,6 +363,65 @@ Test-only referees and harnesses (disclosed; never linked into the driver): `tes
 `tests/params_ref.c` (C), the aienux C tools built fresh by the diff scripts, and the shell scripts in
 `tests/`. Host tools in the build and test path: `sh`, `git`, `sha256sum`, `cc`, QEMU 8.2.2, busybox,
 zstd, cpio, gzip.
+
+### RM endpoint: IMPLEMENTED / HOST_EXERCISED, not a deployed nvidia.ko replacement
+
+The serving follow-on is stacked on draft [#14](https://github.com/aien-dev/omega-gpu-driver/pull/14)
+at `742afd90`. `rm/omc.pin` retains the seeded service compiler SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+The executable requires explicit `--fake --host-model rm/host-model.fixture`.
+The fixture is synthetic and labeled **HOST_MODEL**, not a capture or device
+truth. Its GR static response uses the real GSP_RM_CONTROL RPC (76); local vendor
+inventory/cache calls are served locally, not assigned fictional RPC IDs.
+DESIGN section 8 cites the exact OGKM 580.173.02 routes and limits.
+
+Prepare the **unmodified**, read-only consumer checkout outside this repository:
+
+```sh
+git -C /path/to/CUDApp worktree add --detach /tmp/ogd-cudapp-client origin/feat/c4-streams-submit
+# Acceptance source pin: 16f11c47fa9587349b607d5ed174113b6fc9b504
+```
+
+All tests, mutants, diffs and compiled consumers run with device nodes hidden:
+
+```sh
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
+OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
+bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
+OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
+bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py \
+    --mutants --client /tmp/ogd-cudapp-client
+```
+
+The first gate measures vendor layouts, compares handle behavior and executes the
+structural C consumer. The second compares page/mapping policy against a Python
+reference, kills ten compiling serving mutants, rejects a deliberately wrong
+oracle and corrupt/unlabeled fixtures, and builds/runs the pinned **unmodified**
+`nvrm.c` with checked Omega client policy. Only its OS transport is interposed by
+the C fake kernel (`CUDAPP_NVRM_TEST_TRANSPORT=1`). It completes open, allocation,
+control, CPU/DMA/UVM mapping, a CPU byte roundtrip, free and close. Anonymous CPU
+backing exists only in this test kernel; it is not real device backing.
+
+| Call | Status |
+|---|---|
+| CARD_INFO; GET_ID_INFO_V2; GR_GET_INFO; GET_CLASSLIST; GET_GID_INFO | SERVED_HOST_MODEL |
+| MEMORY_SYSTEM / VIRTUAL / LOCAL_USER; USERMODE_A/B allocations | SERVED_HOST_MODEL |
+| CPU MAP / UNMAP; DMA MAP / UNMAP; VID_HEAP_CONTROL INFO | SERVED_HOST_MODEL |
+| REGISTER_FD (live endpoint-issued token only) | SERVED_HOST_MODEL |
+| CHECK_VERSION_STR (`ogd HOST_MODEL/1`, not NVIDIA identity) | SERVED_HOST_MODEL |
+| OS-event alloc/free; unknown classes/controls; unsupported heap functions | REFUSED |
+| Physical backing, pinning, real doorbells, kernel CUSE hop, live GSP/RM, VFIO, chip qualification | NOT_RUN |
+
+The allocator owns 1024 pages, tracks handle/map refcounts, rejects overlap and
+ownership violations, and reclaims RM/UVM maps and pages on cascading free. Imports alias
+one namespace without destroying it when the source description closes.
+Python/C are test oracles only; endpoint policy and workers are seeded Omega.
+New receipt: `tests/rms-host-receipt.txt`. Historical receipts
+`tests/rme-host-receipt.txt` and `tests/rme-shared-receipt.txt` are unchanged.
 
 ## Boot image and RPC replay boundary
 
@@ -270,6 +566,36 @@ values. The BOOT_0 architecture field (bits 28:24) is defined at nv_ref.h:129-13
 Development follows Human-Directed Agentic Engineering (HDAE): humans define goals, architecture, constraints, acceptance criteria, and stopping points; agents implement, execute checks, diagnose failures, and revise within those boundaries. Human review retains responsibility for claims, acceptance, and release decisions.
 
 For the documented method and a systems-software case study, see Gregory M. Kurtzer, [*Ginux: Building an Independent Kernel That Runs Linux Userspace through Human-Directed Agentic Engineering* (2026)](https://doi.org/10.5281/zenodo.23682548). This does not change the QEMU-only status or authorize any device action.
+
+## Unified memory page tables (2026-11-05)
+
+`uvm/` is a host page-table builder for the Blackwell VER3 format. It is HOST_EXERCISED. It is not a
+replacement for `chan/gmmu.om`, it has no device words, and it does not open `/dev/nvidia*`. Nothing
+in this section has run on GB10 hardware. Chip qualification is **NOT_RUN**.
+
+Host gate, cores 10-14:
+
+    taskset -c 10-14 nice -n 10 sh tests/uvm_diff.sh
+    taskset -c 10-14 nice -n 10 sh tests/mutants-uvm.sh
+
+The first command compiles with the assignment pin `omega-mv` `e5b32567`, omc sha256
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`, and checks the trace with
+`tests/uvm_check.py`. That checker does not call the Omega binary. It walks the dumped qwords,
+rebuilds each 32-byte fault packet, and recomputes every status. Observed 2026-11-05: exit 0,
+`uvm_check: PASS (503 lines, independent walk)`. The second command requires that baseline, refuses
+one flipped dump nibble, and kills five compiling mutants (PTE aperture shift, alignment guard,
+mapped-page overlap, non-replayable fault, reservation overlap). Observed 2026-11-05: exit 0,
+`mutants-uvm: PASS (baseline green, gate killed, 5 mutants killed)`.
+
+This gate does not use `tools/omc.pin`. That pin is the VFIO compiler. These units do not call
+`vfioctl` or `vfiomap`.
+
+Chip runbook: there is no command in this unit that may be pointed at the GPU. A later exclusive
+window can compare a 32-byte instance fault-buffer entry with `tests/uvm_check.py`'s decode only
+after omega-gpu-driver has a qualified page-table install path. That comparison is **NOT_RUN**.
+Do not open `/dev/nvidia*`, do not take `/tmp/aien-gb10.lock`, and do not treat the host PASS as
+qualification. The exact missing gate is Drake's exclusive window plus a qualified instance MMU
+install path. See `DESIGN.md` section 5.
 
 ## Licence
 

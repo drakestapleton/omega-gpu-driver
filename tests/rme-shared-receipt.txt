@@ -1,0 +1,25 @@
+The first setup attempt used the vendor checkout root instead of its src/ tree; the corrected invocations follow.
+
+$ AIEN_TEST_CPUS=10-14 OMC=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/omc AIENUX=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/aienux-ref OGKM_SRC=/home/drakestapleton/workspace/_ext/open-gpu-kernel-modules-580.173.02 bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/params_diff.sh
+/home/drakestapleton/work/cudastack/lanes/RmEndpointOgd/tests/params_ref.c:12:10: fatal error: nvtypes.h: No such file or directory
+   12 | #include "nvtypes.h"
+      |          ^~~~~~~~~~~
+compilation terminated.
+params_diff: FAIL C referee build
+rc=2
+
+$ AIEN_TEST_CPUS=10-14 OMC=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/omc AIENUX=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/aienux-ref OGKM_SRC=/home/drakestapleton/workspace/_ext/open-gpu-kernel-modules-580.173.02/src bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/params_diff.sh
+params_diff: PASS (200 lines identical, .om vs C referee; corrupted-byte control refused)
+rc=0
+
+$ AIEN_TEST_CPUS=10-14 OMC=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/omc AIENUX=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/aienux-ref OGKM_SRC=/home/drakestapleton/workspace/_ext/open-gpu-kernel-modules-580.173.02/src bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/rpc_diff.sh
+rpc_diff: PASS exact command frames and boot/RPC transition controls; hardware NOT_RUN
+5d2ca7298a68ebd1d11eec925b5331a8509c6d2cef41613cb5c87dc576e273bf  /tmp/rpc-replay.tHVgHE/trace.om
+e8f561d898e3d7dfdd5d92ef6a73bed29f66564e4c628b8d18b2d0e3aea89247  /tmp/rpc-replay.tHVgHE/replay
+3571dcf9c985b37dcbc1c5cf06bfcdd2240c7d570ac822ea5c1e05bbe1070dde  /tmp/rpc-replay.tHVgHE/ref
+d0cd7fc50db7dba9aa0e6eecaa40460fe464a9f115da0c49cffc4a42dc66f607  /tmp/rpc-replay.tHVgHE/om.frames
+rc=0
+
+$ AIEN_TEST_CPUS=10-14 OMC=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/omc AIENUX=/home/drakestapleton/work/cudastack/lanes/DriverOmega/build/aienux-ref OGKM_SRC=/home/drakestapleton/workspace/_ext/open-gpu-kernel-modules-580.173.02/src bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 sh tests/rmchan_diff.sh
+rmchan_diff: PASS (59 lines identical, .om vs C reference)
+rc=0

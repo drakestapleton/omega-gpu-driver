@@ -1,0 +1,139 @@
+GSP interrupt service model / host-only receipt
+Date: 2026-11-06 UTC
+Repository: https://github.com/aien-dev/omega-gpu-driver
+Base: 56e7bc2b5981957fc4b9207bb854a20f6d257ece
+Branch: feat/model-channel-interrupts
+Revision: the commit containing this receipt (not a merge or deployment).
+
+Scope and verdicts
+IMPLEMENTED / EXERCISED: bounded GSP interrupt drain policy in gsp/irq.om,
+explicit finite peer in gsp/irqsim.om, host fixture and independent C referee.
+HOST_REFERENCE: PASS (6429 exact differential cases, 21 explicit boundary checks).
+HOST_DEVICE_MODEL: PASS (routing, ack ordering, arrivals, limits, lockdown,
+quarantine, peer failure, stale generation, physical-mode/PM refusal).
+MUTANTS: PASS (14 compiling, normally terminating behavior mutants detected).
+REPOSITORY_HOST_SUITE: PASS (30 gates, rc=0).
+NEW_QEMU_IRQ_INTEGRATION: NOT_RUN (the new IRQ model has no QEMU backend).
+CHIP: NOT_RUN (no device access, vfio bind, module, reset or service operation).
+QUALIFIED on hardware: no. MERGED: no. DEPLOYED: no.
+The suite includes existing simulated window coverage, not new physical/QEMU IRQ evidence.
+
+Pins / test-only external dependencies (no new driver runtime dependency)
+omega-mv: 397e67040fb74853c6814097fe02ae4e1ebd6f66
+omc SHA256: bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6
+Used a matching prebuilt compiler, copied through tools/getomc.sh; never rebuilt it.
+aienux: a108b1144a064aa7b824374a622d627c6ba91fd1
+NVIDIA open-gpu-kernel-modules: 580.173.02 @20e4e6e19cc26ba47b5cbe23130a396be100c427
+Firmware verification input: installed read-only gsp_ga10x.bin, version580.173.02.
+Host: AArch64 Linux, Ubuntu cc13.3.0-6ubuntu2~24.04.1, Python3.12.3,
+GNU objdump2.42. C/shell/Python and vendor inputs remain verification oracles;
+first-party handler and peer behavior are Omega, not a C launcher.
+C referee's pending/ack/lockdown policy is separate from the Omega implementation.
+Vendor contract: kernel_gsp_tu102.c:1188-1203,
+kernel_falcon_ga102.c:318-320, dev_falcon_v4.h:26-35 at the vendor pin above.
+WolframLanguageEvaluator: {2^6,2^4,BitOr[2^6,2^4]} -> {64,16,80}.
+
+Commands actually exercised (paths below replace the local home with ~)
+1. env AIEN_OMC=~/work/OwnDriver/omega-gpu-driver/build/omc \
+     taskset -c 10-14 nice -n 10 sh tools/getomc.sh
+   rc=0; no stdout; matching pinned compiler copied into build/omc.
+2. taskset -c 10-14 nice -n 10 sh tests/irq_host.sh
+   rc=0; elapsed22.72 seconds (tool wall time).
+   final line:
+   irq_host: PASS 14 compiling behavior mutants; HOST_MODEL only; physical IRQ/firmware/GB10 NOT_RUN
+3. Initial tests/run.sh invocation with the obsolete c5bb3a4b aienux checkout:
+   rc=2; final line:
+   OMEGA GPU DRIVER HOST TESTS FAIL (tests/arena_diff.sh rc=2)
+   Setup INVALID, not a driver behavioral regression. The initial runner pin
+   was corrected to the existing arena/RPC a108b114 gate pin. No gate was weakened.
+4. Prepared an isolated reference, without editing the existing checkout:
+   git clone --shared ~/work/OwnDriver/aienux build/aienux-ref && \
+   git -C build/aienux-ref fetch https://github.com/aien-dev/aienux.git a108b1144a064aa7b824374a622d627c6ba91fd1 && \
+   git -C build/aienux-ref checkout --detach a108b1144a064aa7b824374a622d627c6ba91fd1
+   rc=0; final line:
+   HEAD is now at a108b114 gsp boot: GB10B MCTP dword is the constant 1, not SOM|EOM
+5. env AIENUX=$PWD/build/aienux-ref \
+     OGKM=~/workspace/_ext/open-gpu-kernel-modules-580.173.02 \
+     FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin AIEN_TEST_CPUS=10-14 \
+     taskset -c 10-14 nice -n 10 sh tests/run.sh
+   rc=0; elapsed1319.62 seconds (tool wall time).
+   final line: OMEGA GPU DRIVER HOST TESTS PASS (30 gates)
+   Full local per-gate outputs: build/host-tests/*.log (ignored), status.tsv.
+   The IRQ source/binary hashes below were identical in the focused and full-suite runs.
+
+Final full-suite gate statuses (all rc=0)
+tests/arena_diff.sh
+tests/boot_dma.sh
+tests/chan_diff.sh
+tests/complete_diff.sh
+tests/dispatch_diff.sh
+tests/dispatch_mutants.sh
+tests/dma_host.sh
+tests/fw_diff.sh
+tests/irq_host.sh
+tests/mmio_diff.sh
+tests/mutants-arena.sh
+tests/mutants-chan.sh
+tests/mutants-complete.sh
+tests/mutants-fw.sh
+tests/mutants-mmio.sh
+tests/mutants-rmchan.sh
+tests/mutants-rpc.sh
+tests/mutants-sec2.sh
+tests/mutants-seq.sh
+tests/mutants-sysinfo.sh
+tests/mutants-window.sh
+tests/params_diff.sh
+tests/pm_gate.sh
+tests/rmchan_diff.sh
+tests/rpc_diff.sh
+tests/sec2_host.sh
+tests/seq_diff.sh
+tests/sysinfo_diff.sh
+tests/transport_host.sh
+tests/window_sim.sh
+
+IRQ gate output
+irq_host: PASS 6429 exact C/model differential cases, including 21 independently asserted boundaries
+DETECTED ack-before-drain
+DETECTED missing-ack
+DETECTED wrong-ack-mask
+DETECTED late-clear
+DETECTED stale-generation
+DETECTED hardware-admission
+DETECTED inactive-access
+DETECTED quarantine-latch
+DETECTED missing-mask
+DETECTED budget
+DETECTED unsupported-source
+DETECTED lockdown-access
+DETECTED peer-error
+DETECTED reinitialization
+irq source sha256 2652d9b68213965a076f92c64d1c5de6ad41123da6b82237fb298d783f969a93
+irq binary sha256 fc0d7599643bc8b3288e822dc60598e18ced86b259141b25c59786d55804e9eb
+irq_host: PASS 14 compiling behavior mutants; HOST_MODEL only; physical IRQ/firmware/GB10 NOT_RUN
+
+Source SHA256
+0a3e29b44940392439f1afed1a3bf70afd40f1589de7ffe9b0c14d7e722a3ed1  gsp/irq.om
+400141e9385fd33fe0b8477fb29659e26d063d824aea5cf2893b4653979e3130  gsp/irqsim.om
+3324199eb5bf09f66afaf327f9083a280eb7f1dcb98e0f1739e835a37f95e9e6  tests/irq_trace.om
+3f1cd9f6772bfeccccd1e6f72be6fb5625693efbc280bd7f03b673c739ab5298  tests/irq_ref.c
+6571a7d7d629a95fe54f10bca75b49b7ea416e6b0a737d0a493bd688619c0eac  tests/irq_host.sh
+bbd71dff83c59d29f8d1d0a670cc44b72bfbe2bcd1b31bd4608f4efa6d7b652a  tests/run.sh
+42ba311300a0f4120adf5223d064c7836be146abf7e13526f25063620a1042b8  tools/omc.pin
+
+Limits and later chip runbook
+See README.md, 'IRQ hardware runbook / blocked gate'. There is no executable
+physical IRQ provider or composed build/ogd candidate here; physical mode
+refuses before accessing model seams. The required typed device-generation IRQ
+lease, ordered MMIO/DMA capability, wait/revoke/synchronize lifecycle and in-flight
+ownership/quiescence contract are proposed there, not implemented or authorized.
+No reset/rearm/reclaim path, no global idle proof, no HALT/CrashCat/ECC handling,
+no connection to mapped RPC service and no real firmware interrupt execution.
+A future authorized composed candidate must follow window/README.md; its D2
+entry command is sh window/d2-pre.sh --go D2, but MUST NOT be run for this model-only
+candidate. It resets/reboots/stops services and needs fresh Drake authorization.
+Rehearse an independent/QEMU physical-seam model before requesting that window;
+record routed sources, ack-before-drain, preserved concurrent edges, budget/error
+quarantine, lockdown no-access, teardown and restore receipts. Hardware remains
+NOT_RUN. No ROADMAP row is promoted. No existing historical receipt was changed.
