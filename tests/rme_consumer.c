@@ -63,8 +63,8 @@ static void control(uint32_t obj,uint32_t cmd,void *p,size_t n) {
  NVOS54_PARAMETERS a={.hClient=root,.hObject=obj,.cmd=cmd,.params=p,.paramsSize=n};fake_ioctl(NV_ESC_RM_CONTROL,&a,sizeof a,p,n);assert(!a.status);
 }
 int main(int argc,char **argv) {
- assert(argc==2);int s[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET,0,s));pid_t pid=fork();assert(pid>=0);
- if(!pid){close(s[0]);assert(dup2(s[1],0)==0&&dup2(s[1],1)==1);close(s[1]);execl(argv[1],argv[1],"--fake",NULL);_exit(127);}
+ assert(argc==3);int s[2];assert(!socketpair(AF_UNIX,SOCK_SEQPACKET,0,s));pid_t pid=fork();assert(pid>=0);
+ if(!pid){close(s[0]);assert(dup2(s[1],0)==0&&dup2(s[1],1)==1);close(s[1]);execl(argv[1],argv[1],"--fake","--host-model",argv[2],NULL);_exit(127);}
  close(s[1]);fd=s[0];struct cuse_init_in init={.major=7,.minor=31,.flags=CUSE_UNRESTRICTED_IOCTL};frame(CUSE_INIT,&init,sizeof init);
  struct fuse_open_in open={0};frame(FUSE_OPEN,&open,sizeof open);struct fuse_open_out opened;memcpy(&opened,reply+16,sizeof opened);fh=opened.fh;
  root=allocobj(0,0,NV01_ROOT_CLIENT,0,0);

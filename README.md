@@ -104,7 +104,7 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
 | `uvm/range.om`, `uvm/ring.om`, `uvm/resident.om`, `uvm/service.om`, `uvm/ioctl.om` (bounded UVM service, no device words) | first-party interval/residency policy, open-header field positions and host-cc measured ioctl ABI; Python is an independent test oracle only | `taskset -c 10-14 nice -n 10 python3 tests/uvms_check.py --mutants` | two compiling, terminating, byte-difference mutants per new unit |
 | `uvm/endpoint.om`, `uvm/notify.om` (per-open CUSE worker transport and nominal model-fault eventfd binding) | first-party Omega, Linux FUSE/CUSE ABI measured by host cc; Python fake kernel and C consumer are test-only | `taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants` | exact-size, cross-client routing, stale handle, inherited fd, dead-worker SIGPIPE, notification count and closed-token mutants |
-| `rm/ioctl.om`, `rm/handles.om`, `rm/dispatch.om`, `rm/endpoint.om` (RM escape surface and isolated per-open CUSE workers; explicit host model only) | NVIDIA 580.173.02 outer ABI, existing `chan/params.om` and `gsp/rpc.om`; independent Python model/fake kernel and C vendor-ABI consumer | `tests/rme_check.py --mutants` under the device-hiding command below | ten compiling behavior mutants, independent-model red control, rollback and dead-worker checks |
+| `rm/{ioctl,handles,memory,model,uvmclient,import,dispatch,endpoint}.om` (RM escape serving and token-imported per-open CUSE namespaces; explicit HOST_MODEL only) | NVIDIA 580.173.02 ABI/routes and labeled fixture, existing `chan/params.om`/`gsp/rpc.om`; independent Python model and unmodified CUDApp client | `tests/rme_check.py --mutants` and `tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client` under the device-hiding command below | ten structural and ten serving compiling mutants, independent-model red controls and fixture rejection |
 
 
 The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
@@ -170,36 +170,62 @@ zstd, cpio, gzip.
 
 ### RM endpoint: IMPLEMENTED / HOST_EXERCISED, not a deployed nvidia.ko replacement
 
-The RM follow-on is stacked on draft [#13](https://github.com/aien-dev/omega-gpu-driver/pull/13)
-at `cd24fc75`. `rm/omc.pin` inherits the base's #10/#12 seeded service compiler,
-SHA `2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
-The older VFIO pin and the separate UVM eventfd compiler pin are unchanged.
-It derives the escape set from CUDApp `origin/feat/c4-streams-submit`
-`16f11c47fa9587349b607d5ed174113b6fc9b504`, not from the mutable CUDApp worktree.
-All tests and all compiled consumers run with device nodes hidden:
+The serving follow-on is stacked on draft [#14](https://github.com/aien-dev/omega-gpu-driver/pull/14)
+at `742afd90`. `rm/omc.pin` retains the seeded service compiler SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+The executable requires explicit `--fake --host-model rm/host-model.fixture`.
+The fixture is synthetic and labeled **HOST_MODEL**, not a capture or device
+truth. Its GR static response uses the real GSP_RM_CONTROL RPC (76); local vendor
+inventory/cache calls are served locally, not assigned fictional RPC IDs.
+DESIGN section 8 cites the exact OGKM 580.173.02 routes and limits.
+
+Prepare the **unmodified**, read-only consumer checkout outside this repository:
 
 ```sh
-AIEN_TEST_CPUS=10-14 \
-RM_OMC=/path/to/the/pinned/service/omc \
+git -C /path/to/CUDApp worktree add --detach /tmp/ogd-cudapp-client origin/feat/c4-streams-submit
+# Acceptance source pin: 16f11c47fa9587349b607d5ed174113b6fc9b504
+```
+
+All tests, mutants, diffs and compiled consumers run with device nodes hidden:
+
+```sh
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
 OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
 bwrap --dev-bind / / --dev /dev --proc /proc -- \
   taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
+OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
+bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py \
+    --mutants --client /tmp/ogd-cudapp-client
 ```
 
-The gate rejects execution when NVIDIA/CUSE nodes are visible. It measures the
-vendor outer struct sizes and status offsets with `cc`, compares handle-tree
-behavior against an independent Python model (including a deliberate red
-comparison), kills ten compiling behavior mutants, and **executes** the C
-root/device/subdevice/VAS/context/channel/control/free consumer through fake
-CUSE packets and nested-pointer retry iovecs. The C consumer exercises the RM
-structural sequence with no mapped FIFO/notifier backing; it is not an execution
-of the entire CUDApp `nvrm_open` or a compute launch. RPC publication and rejected
-allocation rollback are separately observed. Python/C are test oracles only;
-the endpoint implementation and per-open workers are seeded Omega.
+The first gate measures vendor layouts, compares handle behavior and executes the
+structural C consumer. The second compares page/mapping policy against a Python
+reference, kills ten compiling serving mutants, rejects a deliberately wrong
+oracle and corrupt/unlabeled fixtures, and builds/runs the pinned **unmodified**
+`nvrm.c` with checked Omega client policy. Only its OS transport is interposed by
+the C fake kernel (`CUDAPP_NVRM_TEST_TRANSPORT=1`). It completes open, allocation,
+control, CPU/DMA/UVM mapping, a CPU byte roundtrip, free and close. Anonymous CPU
+backing exists only in this test kernel; it is not real device backing.
 
-See DESIGN section 8 for exact sizes, supported model classes/controls,
-unserved CUDApp calls and reasons, and the NOT_RUN chip/CUSE runbook.
-Receipts: `tests/rme-host-receipt.txt`, `tests/rme-shared-receipt.txt`.
+| Call | Status |
+|---|---|
+| CARD_INFO; GET_ID_INFO_V2; GR_GET_INFO; GET_CLASSLIST; GET_GID_INFO | SERVED_HOST_MODEL |
+| MEMORY_SYSTEM / VIRTUAL / LOCAL_USER; USERMODE_A/B allocations | SERVED_HOST_MODEL |
+| CPU MAP / UNMAP; DMA MAP / UNMAP; VID_HEAP_CONTROL INFO | SERVED_HOST_MODEL |
+| REGISTER_FD (live endpoint-issued token only) | SERVED_HOST_MODEL |
+| CHECK_VERSION_STR (`ogd HOST_MODEL/1`, not NVIDIA identity) | SERVED_HOST_MODEL |
+| OS-event alloc/free; unknown classes/controls; unsupported heap functions | REFUSED |
+| Physical backing, pinning, real doorbells, kernel CUSE hop, live GSP/RM, VFIO, chip qualification | NOT_RUN |
+
+The allocator owns 1024 pages, tracks handle/map refcounts, rejects overlap and
+ownership violations, and reclaims RM/UVM maps and pages on cascading free. Imports alias
+one namespace without destroying it when the source description closes.
+Python/C are test oracles only; endpoint policy and workers are seeded Omega.
+New receipt: `tests/rms-host-receipt.txt`. Historical receipts
+`tests/rme-host-receipt.txt` and `tests/rme-shared-receipt.txt` are unchanged.
 
 ## Boot image and RPC replay boundary
 

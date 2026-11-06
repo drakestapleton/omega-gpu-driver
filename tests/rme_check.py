@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 OMC=Path(os.environ.get('RM_OMC',str(ROOT.parents[1]/'omega-mv/seed/out/omc')))
 SHA=dict(line.split('=',1) for line in (ROOT/'rm/omc.pin').read_text().splitlines() if line and not line.startswith('#'))['OMC_SHA256']
 OGKM=Path(os.environ.get('OGKM',str(Path.home()/'workspace/_ext/open-gpu-kernel-modules-580.173.02')))
-UNITS=['chan/params.om','gsp/rpc.om','rm/ioctl.om','rm/handles.om','rm/dispatch.om','rm/endpoint.om']
+UNITS=['chan/params.om','gsp/rpc.om','rm/ioctl.om','rm/handles.om','rm/memory.om','rm/model.om','rm/uvmclient.om','rm/dispatch.om','rm/import.om','rm/endpoint.om']
 SIZES={43:32,42:32,41:16,78:56,79:32,87:64,88:48,74:184,200:4608,201:4,206:16,207:16,210:72}
 CLASSES={65:0,128:56,8320:4,37105:56,41068:20,36967:12,51567:368,52928:0}
 PARENTS={128:65,8320:128,37105:128,41068:128,36967:41068,51567:41068,52928:51567}
@@ -18,8 +18,9 @@ TOKEN=0xc36f0108;SCHED=0xa06c0101
 def build(tmp, mutation=None, trace=False):
     if hashlib.sha256(OMC.read_bytes()).hexdigest()!=SHA: raise RuntimeError('RM compiler pin mismatch')
     parts=['om2']
-    for unit in UNITS[:-1] if trace else UNITS:
+    for unit in UNITS:
         text=(ROOT/unit).read_text()
+        if trace and unit=='rm/endpoint.om':text=text.split('fn main to int\n',1)[0]
         if mutation and unit==mutation[0]:
             old,new=mutation[1:]
             if text.count(old)!=1: raise RuntimeError(f'mutation site {unit}: {text.count(old)}')
@@ -46,6 +47,7 @@ def cc(tmp,name):
 def layout(tmp):
     text=subprocess.check_output([str(cc(tmp,'rme_offsets'))],text=True)
     expected={'alloc':32,'alloc.ptr':16,'alloc.size':24,'alloc.status':28,'control':32,'control.ptr':16,'control.size':24,'control.status':28,'free':16,'free.status':12,'map':56,'map.fd':48,'map.status':40,'unmap':32,'unmap.status':24,'mapdma':64,'mapdma.status':56,'unmapdma':48,'unmapdma.status':40,'heap':184,'heap.status':20,'card':72,'register':4,'event':16,'event.status':12,'version':72,'xfer':16}
+    expected.update({'gr':32,'gr.ptr':8,'classes':16,'gid':268,'idv2':32})
     got={line.split()[0]:int(line.split()[1]) for line in text.splitlines() if len(line.split())==2}
     assert got==expected,(got,expected)
     assert 'escapes 43 42 41 78 79 87 88 74 200 201 206 210\n' in text
@@ -55,7 +57,7 @@ def layout(tmp):
 class Server:
     def __init__(self,binary):
         self.sock,child=socket.socketpair(socket.AF_UNIX,socket.SOCK_SEQPACKET);self.sock.settimeout(8)
-        self.proc=subprocess.Popen([str(binary),'--fake'],stdin=child,stdout=child,stderr=subprocess.PIPE,start_new_session=True);child.close();self.seq=0
+        self.proc=subprocess.Popen([str(binary),'--fake','--host-model',str(ROOT/'rm/host-model.fixture')],stdin=child,stdout=child,stderr=subprocess.PIPE,start_new_session=True);child.close();self.seq=0
         self.frame(4096,struct.pack('<IIII',7,31,0,1))
     def frame(self,op,body=b'',error=0):
         self.seq+=1;self.sock.send(struct.pack('<IIQQIIII',40+len(body),op,self.seq,0,os.getuid(),os.getgid(),os.getpid(),0)+body)
@@ -150,13 +152,11 @@ def exercise(binary,red=False):
         assert s.ctrl(a,root,101,SCHED,b'\1\0\0')[0]==54
         assert s.ctrl(a,root2,102,SCHED,b'\1\0\0')[0]==51
         free(root,root,dev);free(root,dev,101);free(root,dev,dev);alloc(root,root,100,128)
-        # All other exact-sized escapes are recognized, with explicit refusal rather than fabricated backing.
-        for nr,n in SIZES.items():
-            if nr in (43,42,41):continue
-            if nr in (200,201,210):s.raw(a,0xc0004600|(n<<16)|nr,bytes(n),error=-95)
-            else:
-                out=s.ioctl(a,nr,bytes(n));off={78:40,79:24,87:56,88:40,74:20,206:12,207:12}[nr]
-                assert struct.unpack_from('<I',out,off)[0]==86
+        # Explicit events remain refused; host memory rejects unknown ownership.
+        for nr in (206,207):
+            out=s.ioctl(a,nr,bytes(16))
+            assert struct.unpack_from('<I',out,12)[0]==86
+        s.raw(a,0xc00446c9,bytes(4),error=-9)
         s.raw(a,0xc01046ff,bytes(16),error=-22)
         s.raw(a,0xc01f462b,bytes(31),error=-22)
         s.raw(a,0xc021462b,bytes(33),error=-22)
@@ -189,7 +189,7 @@ MUTANTS=[
  ('size-off-by-one','rm/ioctl.om','if ne cmd or or ulong 3221225472 shl n 16 or ulong 17920 nr','if false'),
  ('cascade-skip','rm/handles.om','if rmchild t cli get t add k 3','if false'),
  ('status-map','rm/ioctl.om','if eq code 2\nret 51','if eq code 2\nret 31'),
- ('cross-client','rm/handles.om','if and eq get t k 1 and eq get t add k 1 obj eq get t add k 2 cli','if and eq get t k 1 eq get t add k 1 obj'),
+ ('cross-client','rm/handles.om','if eq get t add k 2 cli\nret j','if true\nret j'),
  ('unknown-escape','rm/ioctl.om','if eq n 0\nret 0','if eq n 0\nret 16'),
  ('double-free','rm/handles.om','if eq s 64\nret 2','if eq s 64\nret 0'),
  ('oversized-payload','rm/endpoint.om','if gt p 4096','if gt p 8192'),
@@ -245,7 +245,7 @@ def main():
         try:exercise(binary,red=True)
         except AssertionError:print('RM independent model red control PASS (deliberate mismatch rejected)')
         else:raise AssertionError('red control accepted mismatch')
-        consumer=cc(tmp,'rme_consumer');subprocess.run([str(consumer),str(binary)],check=True,timeout=30)
+        consumer=cc(tmp,'rme_consumer');subprocess.run([str(consumer),str(binary),str(ROOT/'rm/host-model.fixture')],check=True,timeout=30)
         routing(tmp)
         workers(binary)
         if args.mutants:
