@@ -81,10 +81,109 @@ Every QEMU boot and test command runs under `nice -n 19 taskset -c "${AIEN_TEST_
 cores 10-14, which the shared Spark reserves for its live service; set it to use other cores,
 e.g. `AIEN_TEST_CPUS=0-3 KERNEL=... sh qemu/test.sh`.
 
-## Driver units (host-exercised ports of aienux PR #441 C)
+### Complete host suite
 
-Each unit is a `.om` port of one aienux reference file; each gate compares the `.om` output with the C
-reference byte for byte, and each mutant script changes one line at a time and requires the gate to fail.
+The suite entrypoint runs every `tests/*.sh` gate except itself, fails closed on the
+first failure, and retains each gate's output and return code in
+`build/host-tests/`. It never opens a GPU device. Set all oracle paths explicitly:
+
+```sh
+# tools/getomc.sh also accepts AIEN_OMC=<matching prebuilt compiler>.
+sh tools/getomc.sh
+AIENUX=<aienux-at-a108b1144a064aa7b824374a622d627c6ba91fd1> \
+OGKM=<open-gpu-kernel-modules-at-20e4e6e19cc26ba47b5cbe23130a396be100c427> \
+FW=/lib/firmware/nvidia/580.173.02/gsp_ga10x.bin \
+AIEN_TEST_CPUS=10-14 taskset -c 10-14 nice -n 10 sh tests/run.sh
+```
+
+The explicit CPU override above is for the CUDA-stack host-only assignment; choose
+the currently authorized CPU list elsewhere. The compiler remains
+`omega-mv@397e67040fb74853c6814097fe02ae4e1ebd6f66`, SHA-256
+`bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`.
+The corrected aienux oracle is the existing arena/RPC gate pin, not its older
+`c5bb3a4b` predecessor. These checkouts and installed firmware are verification
+oracles only: nothing from them is linked into the Omega driver. The suite needs
+the existing shell, Python 3, C compiler, binutils, coreutils and git host tools.
+There is no custom GitHub Actions host workflow in this revision; the observed
+CodeQL run was successful. Local host results do not claim CI execution.
+
+### GSP interrupt service model
+
+`gsp/irq.om` implements the next host-only interrupt milestone with an independent
+in-image peer in `gsp/irqsim.om`. Pending sources are the intersection of status,
+interrupt mask and host destination. SWGEN0 is acknowledged **before** draining
+the event queue, never after: a new edge during the drain or at the final status
+read remains pending. A bounded caller budget, inactive runtime PM, stale
+generation, peer failure and unsupported sources fail closed. HALT and other
+sources are retained and quarantined, not falsely claimed as CrashCat/ECC
+handling. A lockdown notification ends the drain without any further register
+access or masking. Initialization is one-shot: no reset/rearm/reclaim or global
+idle authority is introduced.
+
+The source contract is NVIDIA open-gpu-kernel-modules 580.173.02 at
+`20e4e6e19cc26ba47b5cbe23130a396be100c427`:
+`kernel_gsp_tu102.c:1188-1203`, `kernel_falcon_ga102.c:318-320`,
+and `dev_falcon_v4.h:26-35`. Bit constants were checked with
+`WolframLanguageEvaluator: {2^6,2^4,BitOr[2^6,2^4]} -> {64,16,80}`.
+The independent C referee is test-only, not a runtime implementation. The model
+injects finite queues, one concurrent edge, peer errors and lockdown; it is not
+GSP firmware emulation and is not wired to the mapped RPC service unit.
+
+Run `taskset -c 10-14 nice -n 10 sh tests/irq_host.sh`. It checks exact output
+against that referee, explicit boundary expectations, every byte-sized raw IRQ
+status against routing-mask combinations, and compiling behavior mutants.
+Physical mode is rejected before seam access. This adds no VFIO interrupt
+registration, eventfd, real BAR access or production admission. The receipt is
+`tests/irq-host-receipt.txt`; hardware and new QEMU integration are **NOT_RUN**.
+
+#### IRQ hardware runbook / blocked gate
+
+There is deliberately **no executable chip IRQ command yet**: the current
+compiler lacks typed engine MMIO/IRQ ownership effects, and this candidate
+provides no physical interrupt/eventfd provider or composed `build/ogd` launcher.
+Calling the model gate on the Spark is still only a host result. Do not interpret
+a model PASS as permission to bind vfio-pci, unload nvidia, stop a service, open
+`/dev/nvidia*`, write BARs or reset the GB10.
+
+Proposed missing effect contract (not implemented or admitted by this change):
+an IRQ lease is owned by one live VFIO-device generation and an explicitly
+selected interrupt index/vector range. Creation must query and validate the
+device's IRQ capabilities, allocate/register its owned event source while
+masked, and fail without leaving a live registration. Waiting returns only
+an interrupt notification, never device-completion authority; source status,
+acknowledgement and queue cursors still require the matching ordered MMIO/DMA
+leases. Mask/disable and teardown must revoke waits, synchronize outstanding
+handlers and establish device-specific quiescence before registration or DMA
+storage can be reclaimed. Stale-generation, invalid-range, double-close,
+partial-registration and concurrent teardown controls must fail closed.
+This belongs at the Omega effect seam with CUDApp GPU-execution ownership;
+it is not permission to add a C launcher or an omc-native GPU runtime.
+
+1. Before a later chip attempt, implement and qualify the typed MMIO/IRQ lease,
+   ordered event queue adapter, physical IRQ registration/masking/ack provider,
+   teardown and in-flight ownership/idle proof. Preserve the before-drain
+   acknowledgement and lockdown no-register-access contract. Rehearse all
+   positives and negative controls on an independently modeled/QEMU device.
+2. Freeze that composed candidate, its compiler and firmware hashes. Obtain
+   Drake's fresh exclusive-window approval explicitly covering service
+   stop/restore, VFIO binding, firmware execution, FLR/SBR and reboot. The
+   historical W0 identity permission is not this approval.
+3. Follow `window/README.md` rather than issuing ad hoc bind/module commands.
+   Its D2 entry command is `sh window/d2-pre.sh --go D2` and has real reboot,
+   reset and service effects. **Do not run it for this model-only candidate.**
+   Today W4/W5 still report NOT_RUN because `build/ogd` does not exist.
+4. In an authorized future candidate, record delivered/routed IRQ sources,
+   ack-before-drain ordering, a preserved concurrent edge, bounded overflow
+   quarantine, lockdown cessation and fault/teardown behavior. Restore through
+   the window's existing R path. Only a dated chip receipt can qualify those
+   effects; this change leaves that tier NOT_RUN and does not promote any
+   ROADMAP nvidia.ko status.
+
+## Driver units (host-exercised)
+
+Existing units port aienux PR #441 C or pinned vendor contracts. Each gate compares
+Omega output with an independent test-only reference; mutants require observable
+behavioral disagreement, not a compiler or setup failure.
 
 | Unit | Ported from | Gate | Mutants |
 |---|---|---|---|
@@ -101,6 +200,7 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `gsp/profile.om`, `gsp/transport.om`, `gsp/notify.om`, `gsp/service.om` (checked mapped queue mechanism and caller pump; not production admission) | pinned vendor SWAP_RX/notification plus explicit host peer | `tests/transport_host.sh` | compiling transport/notification/service mutants plus generated-fence checker negative control |
 | `gsp/dispatch.om` (whole-stream prevalidation and explicit host sequencer execution; hardware refusal) | pinned vendor sequencer plus aienux sequencer | `tests/dispatch_diff.sh` | `tests/dispatch_mutants.sh` |
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
+| `gsp/irq.om`, `gsp/irqsim.om` (bounded GSP IRQ drain policy and explicit model; no physical IRQ provider) | pinned vendor pending/ack/lockdown contract and independent C referee | `tests/irq_host.sh` | 14 compiling behavior mutants in the same gate |
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
