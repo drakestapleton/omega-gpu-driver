@@ -297,6 +297,47 @@ behavioral disagreement, not a compiler or setup failure.
 | `gsp/dispatch.om` (whole-stream prevalidation and explicit host sequencer execution; hardware refusal) | pinned vendor sequencer plus aienux sequencer | `tests/dispatch_diff.sh` | `tests/dispatch_mutants.sh` |
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
 | `gsp/irq.om`, `gsp/irqsim.om` (bounded GSP IRQ drain policy and explicit model; no physical IRQ provider) | pinned vendor pending/ack/lockdown contract and independent C referee | `tests/irq_host.sh` | 14 compiling behavior mutants in the same gate |
+| `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
+| `uvm/range.om`, `uvm/ring.om`, `uvm/resident.om`, `uvm/service.om`, `uvm/ioctl.om` (bounded UVM service, no device words) | first-party interval/residency policy, open-header field positions and host-cc measured ioctl ABI; Python is an independent test oracle only | `taskset -c 10-14 nice -n 10 python3 tests/uvms_check.py --mutants` | two compiling, terminating, byte-difference mutants per new unit |
+| `uvm/endpoint.om`, `uvm/notify.om` (per-open CUSE worker transport and nominal model-fault eventfd binding) | first-party Omega, Linux FUSE/CUSE ABI measured by host cc; Python fake kernel and C consumer are test-only | `taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants` | exact-size, cross-client routing, stale handle, inherited fd, dead-worker SIGPIPE, notification count and closed-token mutants |
+| `rm/{ioctl,handles,memory,model,uvmclient,import,dispatch,endpoint}.om` (RM escape serving and token-imported per-open CUSE namespaces; explicit HOST_MODEL only) | NVIDIA 580.173.02 ABI/routes and labeled fixture, existing `chan/params.om`/`gsp/rpc.om`; independent Python model and unmodified CUDApp client | `tests/rme_check.py --mutants` and `tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client` under the device-hiding command below | ten structural and ten serving compiling mutants, independent-model red controls and fixture rejection |
+
+
+The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
+`feat/uvm-page-tables` at `4917e4e218e392526351e05b9169bd00679ac724`. It composes the
+**model-only** command queue from draft [#11](https://github.com/aien-dev/omega-gpu-driver/pull/11)
+(itself on #9), pinned at `b06b3f9a3dd1e74a3099350760cb3d26a3f33577`.
+`UVM_QUEUE_ROOT` locates a checkout containing that commit; the gate reads its committed queue
+units, not mutable working files. `UVM_OMC` must match #10's omc SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+`OGKM` locates the read-only 580.173.02 header checkout at
+`20e4e6e19cc26ba47b5cbe23130a396be100c427` for the `cc` offsetof oracle.
+Defaults match the lane checkouts; no driver binary or NVIDIA implementation is linked.
+See DESIGN section 6 for capacities, entry points, wire formats, refusals and the NOT_RUN chip runbook.
+The command queue accepts local replay/invalidate **records**, not physical GSP RPCs. An accepted or
+consumed record is not proof of a completed replay, TLB invalidate, coherence operation or safe physical
+memory reclamation. The ioctl dispatcher is a server-side model, not a Linux `/dev/nvidia-uvm` endpoint.
+
+The endpoint follow-on is `feat/uvm-endpoint`, stacked on draft
+[#12](https://github.com/aien-dev/omega-gpu-driver/pull/12) at
+`e7aa07f34f5156b0ae129378f4aa46df6be11375`. `uvm/endpoint.om` carries the eight
+ioctls through `sidispatch` in isolated, forked workers, one namespace per open
+file description. Duplicated/inherited fds deliberately share their namespace;
+independent opens do not. The production transport is entirely `.om`, not a C
+or Python fallback. Its additional compiler dependency is draft
+[omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045), source
+`78122a72a7bb7129271088b30093e8b3b9b52f8d`, omc SHA256
+`734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`,
+for host `eventfd`. The older service/page-table compiler pins remain unchanged.
+
+The endpoint gate exercises real Omega processes, sockets and eventfd against an
+independent fake-kernel byte oracle and two concurrent client processes. It never
+opens a device. `--emit-dir /tmp/omega-uvm-endpoint` retains passed binaries for the
+separately authorized CUSE runbook in DESIGN section 7. The real CUSE ioctl hop is
+**NOT_RUN** (`/dev/cuse` is absent); trusted RM backing resolution, physical IRQ/
+TLB effects, hardware-safe teardown and chip qualification are **NOT_RUN**.
+`--cuse` never invents a backing PA, so MAP refuses without trusted RM ownership.
+Nothing installs `/dev/nvidia-uvm`, replaces a module, or closes the ROADMAP row.
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
@@ -322,6 +363,65 @@ Test-only referees and harnesses (disclosed; never linked into the driver): `tes
 `tests/params_ref.c` (C), the aienux C tools built fresh by the diff scripts, and the shell scripts in
 `tests/`. Host tools in the build and test path: `sh`, `git`, `sha256sum`, `cc`, QEMU 8.2.2, busybox,
 zstd, cpio, gzip.
+
+### RM endpoint: IMPLEMENTED / HOST_EXERCISED, not a deployed nvidia.ko replacement
+
+The serving follow-on is stacked on draft [#14](https://github.com/aien-dev/omega-gpu-driver/pull/14)
+at `742afd90`. `rm/omc.pin` retains the seeded service compiler SHA
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
+The executable requires explicit `--fake --host-model rm/host-model.fixture`.
+The fixture is synthetic and labeled **HOST_MODEL**, not a capture or device
+truth. Its GR static response uses the real GSP_RM_CONTROL RPC (76); local vendor
+inventory/cache calls are served locally, not assigned fictional RPC IDs.
+DESIGN section 8 cites the exact OGKM 580.173.02 routes and limits.
+
+Prepare the **unmodified**, read-only consumer checkout outside this repository:
+
+```sh
+git -C /path/to/CUDApp worktree add --detach /tmp/ogd-cudapp-client origin/feat/c4-streams-submit
+# Acceptance source pin: 16f11c47fa9587349b607d5ed174113b6fc9b504
+```
+
+All tests, mutants, diffs and compiled consumers run with device nodes hidden:
+
+```sh
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
+OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
+bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+
+AIEN_TEST_CPUS=10-14 RM_OMC=/path/to/the/pinned/service/omc \
+OGKM=/path/to/open-gpu-kernel-modules-580.173.02 \
+bwrap --dev-bind / / --dev /dev --proc /proc -- \
+  taskset -c 10-14 nice -n 10 python3 -u tests/rms_check.py \
+    --mutants --client /tmp/ogd-cudapp-client
+```
+
+The first gate measures vendor layouts, compares handle behavior and executes the
+structural C consumer. The second compares page/mapping policy against a Python
+reference, kills ten compiling serving mutants, rejects a deliberately wrong
+oracle and corrupt/unlabeled fixtures, and builds/runs the pinned **unmodified**
+`nvrm.c` with checked Omega client policy. Only its OS transport is interposed by
+the C fake kernel (`CUDAPP_NVRM_TEST_TRANSPORT=1`). It completes open, allocation,
+control, CPU/DMA/UVM mapping, a CPU byte roundtrip, free and close. Anonymous CPU
+backing exists only in this test kernel; it is not real device backing.
+
+| Call | Status |
+|---|---|
+| CARD_INFO; GET_ID_INFO_V2; GR_GET_INFO; GET_CLASSLIST; GET_GID_INFO | SERVED_HOST_MODEL |
+| MEMORY_SYSTEM / VIRTUAL / LOCAL_USER; USERMODE_A/B allocations | SERVED_HOST_MODEL |
+| CPU MAP / UNMAP; DMA MAP / UNMAP; VID_HEAP_CONTROL INFO | SERVED_HOST_MODEL |
+| REGISTER_FD (live endpoint-issued token only) | SERVED_HOST_MODEL |
+| CHECK_VERSION_STR (`ogd HOST_MODEL/1`, not NVIDIA identity) | SERVED_HOST_MODEL |
+| OS-event alloc/free; unknown classes/controls; unsupported heap functions | REFUSED |
+| Physical backing, pinning, real doorbells, kernel CUSE hop, live GSP/RM, VFIO, chip qualification | NOT_RUN |
+
+The allocator owns 1024 pages, tracks handle/map refcounts, rejects overlap and
+ownership violations, and reclaims RM/UVM maps and pages on cascading free. Imports alias
+one namespace without destroying it when the source description closes.
+Python/C are test oracles only; endpoint policy and workers are seeded Omega.
+New receipt: `tests/rms-host-receipt.txt`. Historical receipts
+`tests/rme-host-receipt.txt` and `tests/rme-shared-receipt.txt` are unchanged.
 
 ## Boot image and RPC replay boundary
 
@@ -466,6 +566,36 @@ values. The BOOT_0 architecture field (bits 28:24) is defined at nv_ref.h:129-13
 Development follows Human-Directed Agentic Engineering (HDAE): humans define goals, architecture, constraints, acceptance criteria, and stopping points; agents implement, execute checks, diagnose failures, and revise within those boundaries. Human review retains responsibility for claims, acceptance, and release decisions.
 
 For the documented method and a systems-software case study, see Gregory M. Kurtzer, [*Ginux: Building an Independent Kernel That Runs Linux Userspace through Human-Directed Agentic Engineering* (2026)](https://doi.org/10.5281/zenodo.23682548). This does not change the QEMU-only status or authorize any device action.
+
+## Unified memory page tables (2026-11-05)
+
+`uvm/` is a host page-table builder for the Blackwell VER3 format. It is HOST_EXERCISED. It is not a
+replacement for `chan/gmmu.om`, it has no device words, and it does not open `/dev/nvidia*`. Nothing
+in this section has run on GB10 hardware. Chip qualification is **NOT_RUN**.
+
+Host gate, cores 10-14:
+
+    taskset -c 10-14 nice -n 10 sh tests/uvm_diff.sh
+    taskset -c 10-14 nice -n 10 sh tests/mutants-uvm.sh
+
+The first command compiles with the assignment pin `omega-mv` `e5b32567`, omc sha256
+`2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`, and checks the trace with
+`tests/uvm_check.py`. That checker does not call the Omega binary. It walks the dumped qwords,
+rebuilds each 32-byte fault packet, and recomputes every status. Observed 2026-11-05: exit 0,
+`uvm_check: PASS (503 lines, independent walk)`. The second command requires that baseline, refuses
+one flipped dump nibble, and kills five compiling mutants (PTE aperture shift, alignment guard,
+mapped-page overlap, non-replayable fault, reservation overlap). Observed 2026-11-05: exit 0,
+`mutants-uvm: PASS (baseline green, gate killed, 5 mutants killed)`.
+
+This gate does not use `tools/omc.pin`. That pin is the VFIO compiler. These units do not call
+`vfioctl` or `vfiomap`.
+
+Chip runbook: there is no command in this unit that may be pointed at the GPU. A later exclusive
+window can compare a 32-byte instance fault-buffer entry with `tests/uvm_check.py`'s decode only
+after omega-gpu-driver has a qualified page-table install path. That comparison is **NOT_RUN**.
+Do not open `/dev/nvidia*`, do not take `/tmp/aien-gb10.lock`, and do not treat the host PASS as
+qualification. The exact missing gate is Drake's exclusive window plus a qualified instance MMU
+install path. See `DESIGN.md` section 5.
 
 ## Licence
 

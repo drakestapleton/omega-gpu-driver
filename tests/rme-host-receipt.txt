@@ -1,0 +1,23 @@
+$ AIEN_TEST_CPUS=10-14 RM_OMC=/home/drakestapleton/work/cudastack/omega-mv/seed/out/omc bwrap --dev-bind / / --dev /dev --proc /proc -- taskset -c 10-14 nice -n 10 python3 -u tests/rme_check.py --mutants
+rc=0
+Source base: cd24fc75 (#13); CUDApp: 16f11c47fa9587349b607d5ed174113b6fc9b504; OGKM 580.173.02: 20e4e6e19cc26ba47b5cbe23130a396be100c427.
+RM compiler SHA256 2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f
+RM endpoint source SHA256 4bf298bf5bffbf3e1b62dcb3c41644b89c41289b898cef159c8e9ed57dea24f9
+RM endpoint ELF SHA256 7c402875733922d872172d4296f530ac422d2016e3789a47a81de96eb9d109fa
+RM vendor 580.173.02 layout oracle PASS
+RM handle differential / fake CUSE kernel PASS
+RM independent model red control PASS (deliberate mismatch rejected)
+CUDApp RM alloc/control/free fake consumer PASS
+RM GSP frame publication / refusal rollback PASS (host model, not firmware completion)
+RM worker fd isolation / dead-worker SIGPIPE / surviving peer PASS
+RM mutant stale-handle KILLED
+RM mutant wrong-parent KILLED
+RM mutant size-off-by-one KILLED
+RM mutant cascade-skip KILLED
+RM mutant status-map KILLED
+RM mutant cross-client KILLED
+RM mutant unknown-escape KILLED
+RM mutant double-free KILLED
+RM mutant oversized-payload KILLED
+RM mutant control-object-class KILLED
+RM endpoint HOST_EXERCISED PASS; CHIP/LIVE_RM/VFIO NOT_RUN

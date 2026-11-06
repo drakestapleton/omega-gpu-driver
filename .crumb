@@ -1,16 +1,29 @@
 {
   "extensions": {
     "generated": {
-      "children": [],
-      "children_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "compiled_at": "2026-11-06T05:03:36Z",
+      "children": [
+        {
+          "digest": "66eec896ead595ee77436247a91c121dbcc200b18f6a37ba3ae7050718038cd4",
+          "last_commit": "",
+          "name": "rm",
+          "purpose": "RM ioctl decoding, per-open namespaces and replay/model endpoint"
+        },
+        {
+          "digest": "f799c771e1226f557741454f12c92500e0191016acc804844d9244e2a5a711f4",
+          "last_commit": "",
+          "name": "uvm",
+          "purpose": "Blackwell VER3 GPU page tables, VA allocator, map/unmap and fault-buffer service policy"
+        }
+      ],
+      "children_root": "sha256:3069ffa3e97482722db98e24b3f21a3e407285f7a82f28cca629db8e282470b8",
+      "compiled_at": "2026-11-06T13:03:06Z",
       "compiler": "crumb-compile/1",
-      "digest": "sha256:75d4f229489e8b68c848805d5865efa9346a35a76b6aa8eb5d0063c6736a420d",
+      "digest": "sha256:9e11b1a9c1664d54d18617028966499edd75343bb9a30f1afce34f23a267bf3e",
       "evidence_files": 0,
       "evidence_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "files": 153,
-      "generated_at_commit": "b06b3f9a3dd1e74a3099350760cb3d26a3f33577",
-      "source_tree": "sha256:0ce9a5ab13c2ba5cd2df7802a8bf4de500195ef521687ece8b05b5440863be68"
+      "files": 201,
+      "generated_at_commit": "8f5c686be84f6ee4d14ca84ac3cfd3691c4fb384",
+      "source_tree": "sha256:63ea0b5ffd8929648a745a569786a188dea03ea9eb9be1d36cdd2d056ae0343f"
     }
   },
   "layer": "driver",

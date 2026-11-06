@@ -1,0 +1,16 @@
+Command: taskset -c 10-14 nice -n 10 sh tests/uvm_diff.sh
+Exit: 0
+Command: taskset -c 10-14 nice -n 10 sh tests/mutants-uvm.sh
+Exit: 0
+Inherited #10 base: 4917e4e218e392526351e05b9169bd00679ac724; its three UVM units unchanged.
+
+uvm_check: PASS (503 lines, independent walk)
+mutants-uvm: baseline
+uvm_check: PASS (503 lines, independent walk)
+mutants-uvm: gate negative control killed
+mutants-uvm: aperture killed
+mutants-uvm: align killed
+mutants-uvm: overlap killed
+mutants-uvm: replay killed
+mutants-uvm: alloc killed
+mutants-uvm: PASS (baseline green, gate killed, 5 mutants killed)
