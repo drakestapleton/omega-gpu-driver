@@ -1,0 +1,20 @@
+$ taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants --emit-dir /tmp/omega-uvm-endpoint
+COMPILER source=78122a72a7bb7129271088b30093e8b3b9b52f8d sha256=734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38 dependency=omega-mv#1045
+CUSE ABI PASS sizeof/offsetof measured by host cc; header-sha256=e51bdccbf4bc43b60353eb367a3aa4d25b31cafb23b06d3bd7ebb2e5bde8c75d
+KERNEL CONSUMER BUILD PASS; execution NOT_RUN (no authorized CUSE node)
+endpoint SOURCE sha256=79490865ceafecc1e079cb9b5f1c805ce1474b25fb5c0c2d88ecd044775f20ef BINARY sha256=fdd36ee0aeb94254b0c05f93f8366cda1735f182335fcc26d4143b94353b2cb1
+CUSE FAKE PASS 192 frames 53919 reply bytes; 2 concurrent client processes; per-open isolation, lifecycle, worker death, ABI negatives
+notify SOURCE sha256=4306d2bc6f764212b78e10353644a47607223b95f2e2931428759ac77546c022 BINARY sha256=3601110d332bfb89ea2a140c2b7e85423a12f60c7d08f46ee666d97517a21db5
+NOTIFICATION PASS typed eventfd wake/coalescing, ring dedup, PTE plus invalidate/replay order, overflow refusal, empty poll, stale token, no reopen; no VFIO
+NEGATIVE CONTROL PASS altered response byte rejected by the live comparator
+MUTANT KILLED endpoint:1 expected=10000000eaffffff1700000000000000 observed=300000000000000017000000000000000000000000000000000000000000000000000000000000000000000000000000 lengths=16,4
+MUTANT KILLED endpoint:2 Traceback (most recent call last):
+MUTANT KILLED endpoint:3 expected=10000000f7ffffff3e00000000000000 observed=40000000000000003e0000000000000000000000040000000100000001000000000001000000000008000000000000000000010000000
+MUTANT KILLED endpoint:4 (2992651, ['socket:[749208561]', 'anon_inode:[eventfd]', 'pipe:[749208562]', 'socket:[749218233]'])
+MUTANT KILLED endpoint:5 endpoint closed rc=-13 stderr=
+MUTANT KILLED notify:1 (6, b'', b'')
+MUTANT KILLED notify:2 (17, b'', b'')
+ARTIFACTS /tmp/omega-uvm-endpoint
+UVME PASS host fake-kernel and eventfd; real CUSE ioctl hop NOT_RUN; chip NOT_RUN
+
+RC=0

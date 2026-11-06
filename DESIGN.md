@@ -391,3 +391,183 @@ There is intentionally no command that opens a device or takes the GPU lock in t
 Linux kernel replacement, interrupt handling, hardware queue/cache effects, process isolation and
 GB10 qualification remain external integration/authorization gates; host parity does not satisfy them.
 
+## 7. Per-open CUSE endpoint (stacked on the UVM service)
+
+`uvm/endpoint.om` is the Linux-process transport, not a kernel module. All production
+transport and dispatch code is seeded Omega: no libfuse, C daemon, Python server,
+or arbitrary ioctl/syscall shim is adopted. Linux CUSE remains an explicit host
+dependency. `tests/uvme_offsets.c` and `tests/uvme_kernel.c` are verification oracles
+and consumers only, never linked into the endpoint.
+
+The stack is #10 (`4917e4e2`) → #12 (`e7aa07f34f5156b0ae129378f4aa46df6be11375`)
+→ `feat/uvm-endpoint`. The service's frozen compiler and receipts remain unchanged.
+The endpoint additionally requires the first-party `eventfd` host word from draft
+omega-mv#1045, source `78122a72a7bb7129271088b30093e8b3b9b52f8d`, compiler SHA256
+`734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`.
+Its only new effect is host eventfd creation; no `vfioirq`, VFIO registration,
+MMIO, NVIDIA device, GPU lock or physical queue operation is called. The model
+queue remains pinned to #11 as described in section 6.
+
+### Namespace and authority
+
+Each independent OPEN forks a pristine worker. The parent never calls `sidispatch`
+or `siobject`, so initialization, GPU/VA-space identities, range groups, ranges,
+PTEs, residency and command/fault queues are private process state. There are at
+most eight live opens. A monotonic, connection-local `fh` routes requests; released
+handles are revoked before teardown and never reused. Unknown/stale handles
+return `-EBADF`, worker failure returns `-EIO` and revokes only that worker.
+
+The isolation unit is the **open file description**, not the header PID. Threads
+can issue ioctls on the same fd; Linux may send RELEASE without caller credentials.
+`dup`, fork inheritance or intentional fd transfer shares that namespace. A second
+open, even with identical UUID, RM handle and VA, cannot access the first open's
+state. The kernel owns the `fh` mapping; users cannot choose it through ioctl
+payloads. A deliberately forged fake-kernel packet is not an authenticated client.
+This follows the protocol review's decisive constraint: “use live fh as namespace
+capability; do not treat header PID as process ownership.”
+
+Before fork, Omega makes a private Unix stream pair using a random abstract
+listener and verifies the accepted peer's kernel PID equals the creating process.
+The listener is then closed. Children close the CUSE/fake-kernel channel and every
+sibling endpoint. The private channel carries three LE u64 words `(cmd, size,
+request-unique)` followed by argument bytes; its response is `(local-UV-status,
+size, same-unique)` plus output bytes. Stream operations accumulate partial I/O,
+use a bounded in-flight deadline, and never retry an uncertain dispatched request.
+`send` supplies `MSG_NOSIGNAL`: a dead worker must not SIGPIPE-kill other clients.
+Idle opens have no timeout. RELEASE closes the private channel, terminates and
+reaps the exact worker; connection EOF does the same for all remaining workers.
+A session is explicitly bounded to 999,999 CUSE records, then drains and exits.
+There is no automatic reconnect, retry or state restoration.
+
+`--fake` uses inherited SOCK_SEQPACKET fd 0/1 and explicitly installs a test
+backing capability **inside each child after fork**. It is not a client import
+command. `--cuse` opens only `/dev/cuse` and installs no backing capability.
+Consequently production MAP_EXTERNAL_ALLOCATION must refuse until a trusted
+per-client RM object resolver supplies ownership and bounds. Registering a UUID
+or passing a numeric RM handle does not supply physical-memory authority.
+Worker/process isolation here is not physical-memory or hardware teardown proof.
+
+### CUSE wire contract
+
+The ABI is measured by host `cc sizeof/offsetof`, not inferred from struct packing:
+`linux/fuse.h:745-775` (open/release/flush), `879-898` (CUSE init), `914-975`
+(ioctl, iovecs, headers), from `/usr/include/linux/fuse.h`, SHA256
+`e51bdccbf4bc43b60353eb367a3aa4d25b31cafb23b06d3bd7ebb2e5bde8c75d`.
+The Linux v6.19 reference implementation's `fs/fuse/cuse.c:cuse_send_init`,
+`cuse_process_init_reply`, `cuse_open` and `cuse_file_ioctl` were read to check the
+negotiation. This is a reference pin, not a claim about the running kernel.
+
+The endpoint negotiates major 7, minor 16–39, and CUSE_UNRESTRICTED_IOCTL, rejects
+extensions/compat/32-bit/X32/unknown flags, and advertises only the isolated node
+`omega-uvm-test`. A request must have an exact whole-record length and nonzero
+unique. Each of the eight UVM commands uses the exact whitelist size in section 6,
+never `_IOC_SIZE`. An initial IOCTL requests one input and one output iovec for
+the kernel-owned user pointer. The retry reply sets FUSE_IOCTL_RETRY; the next
+request retains only FUSE_IOCTL_UNRESTRICTED and may have a different unique.
+Copied input/output sizes and the full frame length must exactly match the
+whitelist. Null, wrapping and out-of-contract user pointer ranges refuse without
+dereferencing them; actual access checking and copyin/copyout belong to Linux.
+Abandoned copyin retries hold no global pending state. There is no rollback or
+automatic replay after a possible copyout fault.
+
+Semantic UVM refusal is returned in the argument's `rmStatus` with outer ioctl
+result zero, preserving every output byte from `sidispatch`. Transport/protocol
+errors use negative errno in the FUSE header. Kernel copy failures, caller memory
+permissions, node ownership and real Linux ioctl dispatch are not established by
+the fake-kernel gate.
+
+### Typed fault notification
+
+`uvm/notify.om` defines nominal `unirq`, constructor `unirqmk`, `unpost`, `unpump`
+and `unclose`. A worker owns one eventfd. `unpost(cap)` first admits `uvpkt` into
+the existing bounded ring and only then publishes a wake; rejected full-ring
+entries do not generate wakes. `unpump` drains the coalesced eight-byte count and
+calls `fbbatch`, preserving its dedup/overflow/GET policy. Closed tokens refuse
+and cannot be reopened as a new generation. Composition lifts the nominal type
+declaration before the first function, as required by OM-2.
+
+This is an explicitly **MODEL** fault-buffer wake binding. It does not attach a
+VFIO IRQ, capture a live DMA buffer, execute an invalidate/replay command or prove
+MMU completion. `unpump` may be called by a future owned snapshot producer; no
+public ioctl can inject a fault or mint the nominal token. The service emits the
+same #11 typed-model queue records; notification is never their completion ACK.
+
+### Host acceptance and remaining kernel hop
+
+Run, without opening any device:
+
+```
+taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants \
+  --emit-dir /tmp/omega-uvm-endpoint
+```
+
+The independent fake kernel exchanges whole CUSE packets with the real Omega ELF.
+Two client processes concurrently open independent descriptions and issue all
+eight commands. The interval/dictionary service oracle checks every ioctl output
+byte. Tests use identical UUIDs/handles/VAs, peer-VA removal refusals, one client's
+free while the other's mapping remains busy, independent group IDs, double init,
+all bad sizes/flags/commands, stale handles, credential-free RELEASE, abandoned
+copyin, worker death, fd inheritance, capacity, reaping and connection EOF.
+The eventfd fixture exercises real host wake/coalescing, empty readiness, overflow,
+dedup and closed-token refusal without VFIO. Compiling behavior mutants cover
+each new Omega unit; an output-byte corruption uses the same live comparator.
+The real ioctl consumer is compiled, not executed. Receipt:
+`tests/uvme-host-receipt.txt`.
+
+Observed host result: **PASS**, 192 fake-CUSE records and 53,919 reply bytes,
+two concurrent actual client processes, typed eventfd through PTE plus model
+invalidate/replay consumption, output-corruption control rejected, and all seven
+new-unit mutants killed. The C kernel consumer built with warnings as errors;
+its execution remains NOT_RUN. `tests/uvme-regression-receipt.txt` records the
+unchanged service's 10,000-operation fixed-seed range fuzz and ten mutants,
+the 503-line independent PTE walk and five original page-table/fault mutants;
+all commands returned zero. These are host results only.
+
+**Real CUSE kernel hop: NOT_RUN.** `/dev/cuse` is absent on this host; no node was
+created and no module/permission was changed. After the operator explicitly
+authorizes and prepares an isolated CUSE node, the runbook is:
+
+1. Run the host gate above, retaining its binaries. Inspect the pin and hashes.
+2. Under that separate authority, launch the retained `endpoint --cuse` on the
+   allowed CPU cores. It requests only `/dev/omega-uvm-test`, never the NVIDIA node.
+   Confirm node identity and access rights before allowing test consumers.
+3. Run retained `kernel-client /dev/omega-uvm-test` on cores 10–14. It forks two
+   actual ioctl callers, covers all eight transports, independent initialization
+   and group IDs, unknown-command refusal and null-pointer EFAULT. MAP and FREE
+   intentionally refuse in this tier because no trusted real backing was imported.
+4. Compare the real replies with the fake-kernel byte oracle, exercise invalid
+   nonnull user mappings/copyout failures, and capture kernel/daemon exit status,
+   exact argument bytes and reaping. Stopping the explicitly owned daemon removes
+   only this test node. Do not restart/replay uncertain requests.
+
+**Chip: NOT_RUN.** The live NVC369 versus decoder and before/after TLB-effect
+comparisons in section 6 remain required. Physical IRQ snapshot ownership,
+trusted RM backing resolution, mapped page-table installation, real invalidate/
+replay completion, CPU/GPU visibility and hardware-safe client teardown remain
+separate gates. This endpoint does not close the ROADMAP nvidia-uvm.ko replacement
+row or claim deployment.
+
+Sizing record: WolframLanguageEvaluator
+`{40+32+9264,16+16+9264,16+72+StringLength["DEVNAME=omega-uvm-test"]+1,8*5,2^48,
+2^32-22,2^32-9,2^32-5,2^32-38,2^32-71,1073741824+8*268435456}`
+→ `{9336,9296,111,40,281474976710656,4294967274,4294967287,4294967291,
+4294967258,4294967225,3221225472}`. Host-cc measurement remains authoritative
+for struct sizes and offsets.
+
+The fake backing fixture starts above `UVBASE` rather than crossing the page-table
+pool on the fourth open. It is installed after fork and is never a client-supplied
+physical import. WolframLanguageEvaluator
+`{2^19+1,2^19+2,2^32+1000000*2^28+2^28<2^52,5.1*10^9>5000000000}`
+→ `{524289,524290,True,True}` verifies the host open flags, the bounded fixture's
+PA ceiling and the idle test exceeding the in-flight deadline.
+
+The worker-death negative control waits on that exact worker's pidfd before
+sending another request. Its descriptors must already be closed, with SIGPIPE
+default and unblocked in the endpoint. This follows the review finding that an
+“immediate post-kill request” may write before the worker has exited. The
+write-instead-of-send mutant must specifically terminate with SIGPIPE (`rc=-13`);
+an unrelated setup failure is not accepted as this mutant's kill. The baseline
+must survive and continue servicing the other open. The eventfd fixture also
+asserts the mapped PTE and consumes invalidate then replay from the model queue;
+this is still not physical completion.
+

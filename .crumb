@@ -3,21 +3,21 @@
     "generated": {
       "children": [
         {
-          "digest": "95e45a397b16a8f1c7606cf91dbc003cf943f593f5ceb36c2e3f95842c4a99ef",
-          "last_commit": "4917e4e",
+          "digest": "63929eb0955f236877bece338271732bba1d377f0b43a863aacc35341d694e3e",
+          "last_commit": "e7aa07f",
           "name": "uvm",
           "purpose": "Blackwell VER3 GPU page tables, VA allocator, map/unmap and fault-buffer service policy"
         }
       ],
-      "children_root": "sha256:e909a7ba32ba3128208a7f59e5a0b12ab46b6e6ba159f465781ba9c8e2795546",
-      "compiled_at": "2026-11-06T03:30:32Z",
+      "children_root": "sha256:a988c75f931ad21cad78cff01bc938b304e6d230ec78b7bf7b96d4200016bebe",
+      "compiled_at": "2026-11-06T04:09:45Z",
       "compiler": "crumb-compile/1",
-      "digest": "sha256:ada97808722362ec227407158d2ba952539a67511d5d9787e93cdeb0ec159798",
+      "digest": "sha256:b797064d23e05d7808615018d7ba97441d850b4185ec46d688b0247e8def4efd",
       "evidence_files": 0,
       "evidence_root": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "files": 127,
-      "generated_at_commit": "4917e4e218e392526351e05b9169bd00679ac724",
-      "source_tree": "sha256:1f01b40947e0a867797a9380c170661eb84a5d9c278bb14847b123b6a82a0514"
+      "files": 138,
+      "generated_at_commit": "e7aa07f34f5156b0ae129378f4aa46df6be11375",
+      "source_tree": "sha256:0dfbd36d44d89b99ca9312bb834b50696d7db09ae0c11a7e25af31d158edb3ca"
     }
   },
   "layer": "driver",

@@ -103,6 +103,7 @@ reference byte for byte, and each mutant script changes one line at a time and r
 | `chan/complete.om`, `chan/rmchan.om` (semaphore progress and async RM lifecycle; no global idle proof) | pinned NVIDIA headers and independent C referee | `tests/complete_diff.sh`, `tests/rmchan_diff.sh` | `tests/mutants-complete.sh`, `tests/mutants-rmchan.sh` |
 | `uvm/fmt.om`, `uvm/pt.om`, `uvm/fault.om` (Blackwell VER3 page tables, 32-slot VA allocator, map/unmap, NVC369 fault replay; host only, no device words) | open-gpu-kernel-modules 580.173.02 VER3 field positions, read only; not a port of `chan/gmmu.om` | `tests/uvm_diff.sh` | `tests/mutants-uvm.sh` |
 | `uvm/range.om`, `uvm/ring.om`, `uvm/resident.om`, `uvm/service.om`, `uvm/ioctl.om` (bounded UVM service, no device words) | first-party interval/residency policy, open-header field positions and host-cc measured ioctl ABI; Python is an independent test oracle only | `taskset -c 10-14 nice -n 10 python3 tests/uvms_check.py --mutants` | two compiling, terminating, byte-difference mutants per new unit |
+| `uvm/endpoint.om`, `uvm/notify.om` (per-open CUSE worker transport and nominal model-fault eventfd binding) | first-party Omega, Linux FUSE/CUSE ABI measured by host cc; Python fake kernel and C consumer are test-only | `taskset -c 10-14 nice -n 10 python3 -u tests/uvme_check.py --mutants` | exact-size, cross-client routing, stale handle, inherited fd, dead-worker SIGPIPE, notification count and closed-token mutants |
 
 The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
 `feat/uvm-page-tables` at `4917e4e218e392526351e05b9169bd00679ac724`. It composes the
@@ -118,6 +119,27 @@ See DESIGN section 6 for capacities, entry points, wire formats, refusals and th
 The command queue accepts local replay/invalidate **records**, not physical GSP RPCs. An accepted or
 consumed record is not proof of a completed replay, TLB invalidate, coherence operation or safe physical
 memory reclamation. The ioctl dispatcher is a server-side model, not a Linux `/dev/nvidia-uvm` endpoint.
+
+The endpoint follow-on is `feat/uvm-endpoint`, stacked on draft
+[#12](https://github.com/aien-dev/omega-gpu-driver/pull/12) at
+`e7aa07f34f5156b0ae129378f4aa46df6be11375`. `uvm/endpoint.om` carries the eight
+ioctls through `sidispatch` in isolated, forked workers, one namespace per open
+file description. Duplicated/inherited fds deliberately share their namespace;
+independent opens do not. The production transport is entirely `.om`, not a C
+or Python fallback. Its additional compiler dependency is draft
+[omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045), source
+`78122a72a7bb7129271088b30093e8b3b9b52f8d`, omc SHA256
+`734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`,
+for host `eventfd`. The older service/page-table compiler pins remain unchanged.
+
+The endpoint gate exercises real Omega processes, sockets and eventfd against an
+independent fake-kernel byte oracle and two concurrent client processes. It never
+opens a device. `--emit-dir /tmp/omega-uvm-endpoint` retains passed binaries for the
+separately authorized CUSE runbook in DESIGN section 7. The real CUSE ioctl hop is
+**NOT_RUN** (`/dev/cuse` is absent); trusted RM backing resolution, physical IRQ/
+TLB effects, hardware-safe teardown and chip qualification are **NOT_RUN**.
+`--cuse` never invents a backing PA, so MAP refuses without trusted RM ownership.
+Nothing installs `/dev/nvidia-uvm`, replaces a module, or closes the ROADMAP row.
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
