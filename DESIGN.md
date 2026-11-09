@@ -25,7 +25,7 @@ that tree. `NV:` cites are NVIDIA open-gpu-kernel-modules 580.173.02, `src/commo
   - Buffers are mapped into that domain (`rocket_gem.c:96`).
   - The domain is attached to the core for each job and detached afterwards (`rocket_job.c:348`, 382, 406).
 
-**What we adopt.** The GB10 translates GPU virtual addresses through its GMMU, so OwnDriver follows rocket:
+**What OwnDriver adopts.** The GB10 translates GPU virtual addresses through its GMMU, so OwnDriver follows rocket:
 
 - Every client gets its own GPU VA space (FERMI_VASPACE_A). That client's page tables come from local GMMU
   code (`chan/gmmu.om`) and are installed with SET_PAGE_DIRECTORY.
@@ -64,13 +64,13 @@ The rules come from ethosu's job path and rocket's uapi. Each one is required fr
     (`ethosu_job.c:91-99`).
   - It attaches the done fence with `DMA_RESV_USAGE_WRITE` only to outputs (`ethosu_job.c:102-114`).
   - It locks all buffers as one group (`drm_gem_lock_reservations`, `ethosu_job.c:122-142`).
-  - Each submit buffer entry in our ABI carries `READ`, `WRITE` or both. A read-only input never waits on
+  - Each submit buffer entry in my ABI carries `READ`, `WRITE` or both. A read-only input never waits on
     another reader.
 - **A watchdog that checks progress before resetting.**
   - ethosu runs one job in flight (`credit_limit = 1`, `ethosu_job.c:327`).
   - Its timeout handler reads the queue read pointer (`NPU_REG_QREAD`, `ethosu_job.c:280`). If the pointer
     still moves, it lets the job run on (`ethosu_job.c:287-292`) and resets only after that (`ethosu_job.c:305`).
-  - Our counterpart is GPGet in USERD and the semaphore sequence. The watchdog reads one of them before it
+  - My counterpart is GPGet in USERD and the semaphore sequence. The watchdog reads one of them before it
     tears a channel down. A timeout with that counter still advancing is not a hang.
 - **Reserved, pad and flags fields must be zero.** Refuse the call otherwise: ethosu `ethosu_drv.c:125`;
   rocket `rocket_gem.c:143`, `rocket_gem.c:174` and `rocket_job.c:643`. An unknown flag bit is refused, never
@@ -79,7 +79,7 @@ The rules come from ethosu's job path and rocket's uapi. Each one is required fr
   - rocket's submit carries `job_struct_size` and `task_struct_size` (`rocket_accel.h:142-145`, 177-180).
   - The kernel refuses sizes smaller than the struct it knows (`rocket_job.c:77`, 638-639) and steps through
     the arrays by the size the caller declared (`rocket_job.c:95`, 656).
-  - Our records start with a byte size and a version. The ABI can then grow at the tail without breaking old
+  - My records start with a byte size and a version. The ABI can then grow at the tail without breaking old
     callers.
 
 ## 3. Ordering and cache sync: fences, not cache-maintenance calls
@@ -101,7 +101,7 @@ The GB10 is a self-hosted part with a coherent C2C link. NVIDIA's RM treats it a
   coherent C2C path is enabled, BAR1 is disabled" (`NV2:mem_mgr_gm107.c:688-694`).
 
 `NV2:` is `src/nvidia/src/kernel/gpu/mem_mgr/` (with `arch/maxwell/` for the gm107 file) in the same
-580.173.02 tree. Neither function has been run on our chip. The lines say how RM treats a self-hosted C2C
+580.173.02 tree. Neither function has been run on my chip. The lines say how RM treats a self-hosted C2C
 GPU, not that every GB10 access path is coherent.
 
 What this design takes from that:
