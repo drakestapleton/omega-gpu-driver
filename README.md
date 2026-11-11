@@ -1,3 +1,7 @@
+<!-- languages -->
+**English** · [简体中文](README.zh-CN.md)
+<!-- /languages -->
+
 # omega-gpu-driver
 
 The GB10 GPU driver written in seeded Omega. Status: **W0 IMPLEMENTED and EXERCISED in QEMU. Existing
