@@ -1,5 +1,9 @@
 # omega-gpu-driver
 
+<!-- languages -->
+[English](README.md) · **简体中文**
+<!-- /languages -->
+
 用种子自举 Omega 编写的 GB10 GPU 驱动。状态：**W0 已在 QEMU 中 IMPLEMENTED 并 EXERCISED。现有驱动单元已在主机上对照 C 裁判程序和模拟器运行。下文新的有界启动镜像和 RPC 重放单元为 IMPLEMENTED 和 HOST_EXERCISED，具备精确的二进制一致性和行为变异体。尚未在 GB10 硬件上运行任何内容；这里没有任何内容经过鉴定。没有部署任何 NVIDIA 内核驱动替代品。**
 
 父项目：[aien-dev/omega-mv](https://github.com/aien-dev/omega-mv)，即种子自举 Omega 编译器。本仓库保留两个显式的编译器固定版本。历史门禁和 W0 仍使用 `tools/omc.pin`：`397e67040fb74853c6814097fe02ae4e1ebd6f66`，SHA-256 `bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`（待处理：omega-mv#878/#890）。新的提供者/模型门禁和 `build/ogd` 使用 `tools/irq-omc.pin`：`78122a72a7bb7129271088b30093e8b3b9b52f8d`，SHA-256 `734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`（草案 [omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045)）。该扩展新增类型化的 `eventfd`/`vfioirq` 效应；其信任变更仍需审查。两个编译器依赖都没有被悄悄当作已合并处理。
