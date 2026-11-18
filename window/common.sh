@@ -13,7 +13,7 @@ ROOT=${OWNDRIVER_WINDOW_ROOT:-}
 if [ -n "$ROOT" ]; then
 	case $ROOT in /tmp/*) ;; *) echo "OWNDRIVER_WINDOW_ROOT must be under /tmp" >&2; exit 2 ;; esac
 	[ -e "$ROOT/.owndriver-window-sim" ] || { echo "$ROOT is not a window simulator root" >&2; exit 2; }
-	for c in sudo systemctl modprobe sysctl lsmod nvidia-smi pgrep curl tee stat fuser modinfo lsinitramfs spark-window; do
+	for c in sudo systemctl modprobe sysctl lsmod nvidia-smi pgrep curl tee stat fuser modinfo lsinitramfs spark-window ss; do
 		[ "$(command -v "$c")" = "$ROOT/bin/$c" ] || { echo "simulator: $c is not $ROOT/bin/$c" >&2; exit 2; }
 	done
 	HOMEDIR=$ROOT/home
@@ -46,6 +46,8 @@ APPROVAL=$LOGDIR/APPROVED
 # sysctl values W2 changes; SNAP is the live 35B launch record W0 checks the restore recipe against;
 # RPATH holds "rebind" if W1 was asked for RESTORE_PATH=rebind; PRIVBASE is the privilege baseline (W0).
 STATE=$LOGDIR/state
+IDENTITY=$LOGDIR/identity-service
+W0SUM=$LOGDIR/identity-executable.sha256
 SAVED=$LOGDIR/saved-sysctl
 SNAP=$LOGDIR/live-35b.snapshot
 RPATH=$LOGDIR/restore-path
@@ -68,6 +70,9 @@ need_approval() {
 	grep -q '^window: ..*' "$APPROVAL" || die "$APPROVAL lacks a 'window: <Drake's words>' line"
 	grep -qx 'reset: approved' "$APPROVAL" || die "$APPROVAL lacks 'reset: approved' (VFIO bind/release resets the GPU)"
 	grep -qx 'reboot: approved' "$APPROVAL" || die "$APPROVAL lacks 'reboot: approved' (the window reboots the Spark twice)"
+	if [ "$STAGE" = W0 ] || grep -q '^stage:' "$APPROVAL"; then
+        [ "$(sed -n 's/^stage: //p' "$APPROVAL")" = "$STAGE" ] || die "approval does not name this stage"
+    fi
 	log "approval: $(grep '^window: ' "$APPROVAL" | head -1)"
 }
 

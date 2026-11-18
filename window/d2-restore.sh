@@ -15,13 +15,27 @@ R=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 . "$R/window/common.sh"
 LOG=$LOGDIR/d2-$(date -u +%Y%m%dT%H%M%SZ)-restore.log
 [ "${1:-}" = --go ] || { echo "usage: $0 --go"; exit 2; }
-echo restore > "$STATE"
+was=$(cat "$STATE" 2>/dev/null || true)
+is_identity=false
+if [ "${2:-}" = W0 ] || [ "$was" = "restore W0" ] || [ "$was" = "run W0" ] || [ -e "$IDENTITY" ] || [ -e "$W0SUM" ]; then
+    is_identity=true
+    echo "restore W0" > "$STATE"
+else
+    echo restore > "$STATE"
+fi
 # Any refusal leaves state "restore" and the unit in place (the next boot tries R again) and says so on BOARD.
 trap 'rc=$?; [ "$rc" -eq 0 ] || board "restore STOPPED rc=$rc, 18091 may be down, log $LOG (page Main; next boot retries R)"' EXIT
 
 # R0 -------------------------------------------------------------------------
+# Identity windows have a two-reboot budget. A failed restore leaves evidence for attended recovery.
+identity_state=
+if "$is_identity"; then
+    identity_state=$(cat "$IDENTITY") || die "identity service record unavailable"
+    case $identity_state in up | down) ;; *) die "invalid identity service record" ;; esac
+fi
 if [ -e "$HOLD" ]; then
 	sudo -n rm -f "$HOLD"
+	[ -z "$identity_state" ] || die "removed remaining hold-back. Attended recovery required"
 	log "R0 hold-back file was still present: removed; rebooting; the boot unit runs R again"
 	board "restore: hold-back file was still present, removed, rebooting"
 	sync
@@ -32,6 +46,7 @@ fi
 # R1 -------------------------------------------------------------------------
 FALLBACK=$LOGDIR/reboot-fallback-used
 fallback() {
+	[ -z "$identity_state" ] || die "identity restore failed: $*. Attended recovery required"
 	if [ -e "$FALLBACK" ]; then
 		board "restore FAILED after the reboot fallback: $* (page Main and Drake; GPU state unknown; log $LOG)"
 		die "$* after the reboot fallback already ran"
@@ -66,6 +81,12 @@ fi
 log "R2 persistenced $(systemctl is-active nvidia-persistenced); kernel.panic=$(sysctl -n kernel.panic) panic_on_oops=$(sysctl -n kernel.panic_on_oops)"
 
 # R3 -------------------------------------------------------------------------
+if [ "$identity_state" = down ]; then
+    listeners=$(ss -Hltn 'sport = :18091') || die "could not inspect restored port"
+    [ -z "$listeners" ] && [ -z "$(live_pid)" ] || die "unexpected service on port 18091"
+    apps="port 18091 was and remains idle"
+    log "R3 $apps"
+else
 if [ -z "$(live_pid)" ]; then
 	K=$(cat "$Q36_KEY")
 	Q36_BATCH_BIN=$Q36_BIN AIEN_Q36_STROKE=1 AIEN_SERVE_GPU_LOCK=/tmp/aien-serve-18091.lock AIEN_COORD_KEY="$K" \
@@ -83,16 +104,21 @@ out=$(curl -fsS --max-time 120 http://127.0.0.1:18091/v1/chat/completions -H 'Co
 log "R3 greedy chat: $out"
 p=$(live_pid)
 snap35b "$p" > "$SNAP.restored"
-snap_expected | cmp -s - "$SNAP.restored" || log "R3 WARNING: restarted 35B launch record differs from the recipe (see $SNAP.restored)"
+if ! snap_expected | cmp -s - "$SNAP.restored"; then
+    [ "$identity_state" != up ] || die "running service differs from its pre-window snapshot"
+    log "R3 WARNING: restarted 35B launch record differs from the recipe (see $SNAP.restored)"
+fi
 apps=$(nvidia-smi --query-compute-apps=process_name,used_memory --format=csv,noheader)
 log "R3 compute apps: $apps"
 [ "$(printf '%s\n' "$apps" | grep -c aien-serve-http)" -eq 1 ] || die "expected exactly one aien-serve-http on the GPU"
+
+fi
 
 # R4 -------------------------------------------------------------------------
 sudo -n systemctl disable aien-owndriver-window.service >/dev/null 2>&1 || true
 sudo -n rm -f "$UNIT"
 sudo -n systemctl daemon-reload
 privcheck || { board "PRIVILEGE PERSISTED after the window, see $LOG (page Main)"; die "privilege state not clean"; }
-rm -f "$LIVE_MARKER" "$APPROVAL" "$FALLBACK" "$SAVED" "$RPATH" "$LOGDIR/d3-cmd" "$STATE"
+rm -f "$LIVE_MARKER" "$APPROVAL" "$FALLBACK" "$SAVED" "$IDENTITY" "$W0SUM" "$RPATH" "$LOGDIR/d3-cmd" "$STATE"
 board "WINDOW CLOSED (own driver), 18091 restored ($(printf '%s' "$apps" | tr '\n' ' ')). Log $LOG"
 log "R PASS"

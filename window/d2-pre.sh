@@ -1,6 +1,7 @@
 #!/bin/sh
 # window/d2-pre.sh -- W0 and W1 of the OwnDriver window. Status: W0 EXERCISED read-only on the host; W1 NOT_RUN.
 #   no argument:     W0, read-only checks, safe while the 35B runs. Changes nothing except its own log.
+#   --go W0:         identity only, previously running service restored, two reboots at most.
 #   --go [D2|D3]:    W1, needs $APPROVAL. Stops the 35B on 18091, writes the one-boot nvidia hold-back file and the
 #                    boot unit, sets state "run D2" (default) or "run D3", reboots. The unit then runs W2.. by itself
 #                    (window/d2-run.sh), and after the second reboot R (window/d2-restore.sh).
@@ -11,6 +12,11 @@ R=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 LOG=$LOGDIR/d2-$(date -u +%Y%m%dT%H%M%SZ)-pre.log
 GO=${1:-}
 STAGE=${2:-D2}
+case $STAGE in W0 | D2 | D3) ;; *) die "stage must be W0, D2 or D3" ;; esac
+if [ "$STAGE" = W0 ]; then
+    [ ! -e "$BUILD/ogd" ] && [ ! -L "$BUILD/ogd" ] || die "identity-only checkout contains build/ogd"
+    [ "${RESTORE_PATH:-reboot}" = reboot ] || die "identity-only window requires reboot restore"
+fi
 
 log "W0 checks (repo $(git -C "$R" rev-parse HEAD 2>/dev/null || echo no-git), dirty files: $(git -C "$R" status --porcelain 2>/dev/null | wc -l))"
 echo "$FW_SHA  $FW" | sha256sum -c --quiet || die "firmware sha256 mismatch"
@@ -44,7 +50,7 @@ log "device $(cat "$DEV/vendor"):$(cat "$DEV/device") driver=$(drv) reset_method
 log "modules: $(lsmod | awk '/^nvidia/{printf "%s(%s) ", $1, $3}')"
 log "cmdline: $(cat /proc/cmdline)"
 log "sysctl: kernel.panic=$(sysctl -n kernel.panic) kernel.panic_on_oops=$(sysctl -n kernel.panic_on_oops)"
-for f in "$HOLD" "$UNIT" "$STATE"; do
+for f in "$HOLD" "$UNIT" "$STATE" "$IDENTITY" "$W0SUM"; do
 	[ ! -e "$f" ] || die "$f already exists (an earlier window did not finish): run window/d2-restore.sh --go"
 done
 # No window is open (checked above), so the current privilege state is the baseline R4 must return to.
@@ -60,13 +66,25 @@ if modinfo nvgrace-gpu-vfio-pci 2>/dev/null | grep -qi 'd00002E12'; then
 	die "nvgrace-gpu-vfio-pci now lists 2E12: re-decide variant vs plain vfio-pci before binding"
 fi
 log "nvgrace-gpu-vfio-pci aliases ($(modinfo nvgrace-gpu-vfio-pci 2>/dev/null | grep -c '^alias')) do not list 10de:2e12: plain vfio-pci"
-if lsinitramfs "/boot/initrd.img-$(uname -r)" | grep -Eq '/nvidia(_uvm|_modeset|_drm)?\.ko'; then
+listing=$(mktemp "$LOGDIR/initramfs.XXXXXX")
+if ! lsinitramfs "/boot/initrd.img-$(uname -r)" > "$listing" || [ ! -s "$listing" ]; then
+    rm -f "$listing"
+    die "could not inspect initramfs"
+fi
+if grep -Eq '/nvidia(_uvm|_modeset|_drm)?\.ko' "$listing"; then
+    rm -f "$listing"
 	die "initramfs carries nvidia.ko: a modprobe.d hold-back would not be enough"
 fi
+rm -f "$listing"
 log "initramfs has no nvidia/nvidia_uvm/nvidia_modeset/nvidia_drm"
 modinfo -n vfio-pci >/dev/null 2>&1 || die "vfio-pci module not available"
 p=$(live_pid)
-if [ -n "$p" ]; then
+if [ -n "$p" ] && [ "$STAGE" = W0 ]; then
+    # An unrelated service can have sensitive command-line options. Compare in memory.
+    [ "$(snap35b "$p")" = "$(snap_expected)" ] || die "port 18091 belongs to another launch recipe. Wait for its owner"
+    snap_expected > "$SNAP"
+    log "35B pid $p matches the restore recipe"
+elif [ -n "$p" ]; then
 	snap35b "$p" > "$SNAP.now"
 	snap_expected > "$SNAP.want"
 	if cmp -s "$SNAP.now" "$SNAP.want"; then
@@ -77,7 +95,7 @@ if [ -n "$p" ]; then
 		die "the live 35B was not started the way d2-restore.sh restarts it: update snap_expected and R3 first"
 	fi
 else
-	log "35B not running (restore will start it from the recipe)"
+	log "35B not running"
 fi
 log "GPU device users: $(sudo -n fuser "$ROOT"/dev/nvidia* 2>/dev/null | tr -s ' ' | tr ' ' '\n' | sort -u | while read -r q; do [ -n "$q" ] && printf '%s(%s) ' "$q" "$(cat "$PROC/$q/comm" 2>/dev/null)"; done)"
 log "chip lock (read from the kernel lock table, not taken): $(spark-window locks gb10 2>&1 | head -2 | tr '\n' ' ')"
@@ -88,10 +106,16 @@ if [ "$GO" != --go ]; then
 fi
 
 # W1 --------------------------------------------------------------------------
-case $STAGE in D2 | D3) ;; *) die "stage must be D2 or D3" ;; esac
+# Only substitute checkout paths that are literal in both sed and systemd.
+case $R in *[!a-zA-Z0-9/._-]* | /) die "unsupported checkout path in temporary boot unit" ;; esac
+[ -r "$R/window/d2-boot.sh" ] || die "boot helper is missing"
+rendered=$(sed "s|^WorkingDirectory=@CHECKOUT@$|WorkingDirectory=$R|" "$R/window/aien-owndriver-window.service")
+printf '%s\n' "$rendered" | grep -Fxq "WorkingDirectory=$R" || die "could not render boot unit"
 need_approval
 # build/ogd is optional: without it the window runs W2, W3 (build/w0), W7 and R, and logs the driver steps NOT_RUN.
+if [ "$STAGE" != W0 ]; then
 [ "$STAGE" = D2 ] || has_mode exec || die "D3 needs build/ogd with a successful exact 'exec' mode"
+fi
 case ${RESTORE_PATH:-reboot} in
 reboot) rm -f "$RPATH" ;;
 rebind) echo rebind > "$RPATH" ;;
@@ -106,6 +130,21 @@ fi
 # The chip lock: no other GPU job may be running; it is held until the reboot ends this process.
 exec 9>>"$GB10_LOCK"
 flock -n 9 || die "$GB10_LOCK is held by another GPU job: wait for it"
+if [ "$STAGE" = W0 ]; then
+    p=$(live_pid)
+    if [ -n "$p" ]; then
+        [ "$(snap35b "$p")" = "$(snap_expected)" ] || die "service changed before the identity window"
+        before=up
+    else
+        listeners=$(ss -Hltn 'sport = :18091') || die "could not inspect port 18091"
+        [ -z "$listeners" ] || die "unrecognized listener on port 18091"
+        before=down
+    fi
+    apps=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader) || die "could not inspect GPU clients"
+    [ -z "$apps" ] || [ "$apps" = "$p" ] || die "another GPU client is active"
+    sha256sum "$BUILD/w0" > "$W0SUM" || die "could not seal identity executable"
+    echo "$before" > "$IDENTITY"
+fi
 abort_w1() {
 	rc=$?
 	trap - EXIT
@@ -113,7 +152,7 @@ abort_w1() {
 	sudo -n systemctl disable aien-owndriver-window.service >/dev/null 2>&1 || true
 	sudo -n rm -f "$HOLD" "$UNIT"
 	sudo -n systemctl daemon-reload || true
-	echo restore > "$STATE"
+	if [ "$STAGE" = W0 ]; then echo "restore W0" > "$STATE"; else echo restore > "$STATE"; fi
 	log "W1 aborted before reboot (rc=$rc); window files removed; restoring the 35B"
 	sh "$R/window/d2-restore.sh" --go || true
 }
@@ -121,7 +160,11 @@ trap 'abort_w1' EXIT
 
 touch "$LIVE_MARKER"
 board "WINDOW OPEN $STAGE (own driver): stopping 18091, reboot with nvidia held back; every agent session on the Spark ends at the reboot. Log $LOG"
-p=$(live_pid)
+if [ "$STAGE" = W0 ]; then
+    [ "$(live_pid)" = "$p" ] || die "service changed while arming the identity window"
+else
+    p=$(live_pid)
+fi
 if [ -n "$p" ]; then
 	log "TERM 35B pid $p"
 	kill -TERM "$p"
@@ -145,14 +188,14 @@ install nvidia_uvm /bin/false
 install nvidia_modeset /bin/false
 install nvidia_drm /bin/false
 EOF
-sudo -n cp "$R/window/aien-owndriver-window.service" "$UNIT"
+printf '%s\n' "$rendered" | sudo -n tee "$UNIT" >/dev/null
 sudo -n chmod 0644 "$UNIT"
 sudo -n systemctl daemon-reload
 sudo -n systemctl enable aien-owndriver-window.service
 echo "run $STAGE" > "$STATE"
 log "wrote $HOLD, installed and enabled $UNIT, state 'run $STAGE'"
-trap - EXIT
 board "$STAGE W1: rebooting with nvidia held back; the boot unit runs window/d2-run.sh, then R after the next reboot"
 sync
 log "reboot"
 sudo -n systemctl reboot
+trap - EXIT

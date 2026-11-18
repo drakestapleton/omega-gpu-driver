@@ -1,10 +1,16 @@
-# OwnDriver window procedure (D2, D3)
+# OwnDriver window procedure (W0 identity, D2, D3)
 
 Status: **NOT_RUN** on the GB10. W0 has run read-only beside the live 35B (EXERCISED, host). Nothing in W1..W7
 or R has touched the GB10. The unchanged scripts have run end to end against a simulated machine under /tmp
 (`tests/window_sim.sh`, EXERCISED host simulator; `tests/mutants-window.sh` removes one safety step at a time and
 the simulator must catch it). Every step below stops the resident 35B on 127.0.0.1:18091, resets the GPU and
 reboots the Spark twice. It runs only in an exclusive window that Drake opens for this job.
+
+## Identity-only window
+
+Use `sh window/d2-pre.sh --check W0` for the read-only preflight. The physical test uses `sh window/d2-pre.sh --go W0` and requires the existing approval record to include `stage: W0`. Keep the tested checkout in place through both reboots. It must contain the pinned `build/omc`, the matching `build/w0`, and no `build/ogd`. The temporary boot unit uses this checkout. A changed identity executable aborts the test before device binding.
+
+The identity step reads the PCI identity and three documented registers, then releases the device and requests a normal reboot. It records whether port 18091 was idle or held the recognized service. Restoration preserves that state. If the normal boot fails to restore the GPU, the script records the failure and leaves recovery to the operator. This mode budgets two reboots. A PASS in the simulator covers control flow only.
 
 ## What the window does to the machine
 

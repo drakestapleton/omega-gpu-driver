@@ -4,15 +4,15 @@
 # which does nothing (and removes this unit) unless window/state says a step is pending. Status: NOT_RUN.
 [Unit]
 Description=aien OwnDriver window step after reboot (one-shot, removed at window close)
-After=multi-user.target network-online.target
+After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
 User=drakestapleton
 Environment=HOME=/home/drakestapleton
-WorkingDirectory=/home/drakestapleton/work/OwnDriver/omega-gpu-driver
-ExecStart=/bin/sh /home/drakestapleton/work/OwnDriver/omega-gpu-driver/window/d2-boot.sh
+WorkingDirectory=@CHECKOUT@
+ExecStart=/bin/sh ./window/d2-boot.sh
 # R starts the 35B from inside this unit: only the main process is stopped when the unit ends.
 KillMode=process
 TimeoutStartSec=3600

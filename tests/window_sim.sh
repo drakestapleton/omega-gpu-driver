@@ -40,6 +40,7 @@ mkroot() {
 	echo 0 > "$S/st/sysctl.kernel.panic"; echo 0 > "$S/st/sysctl.kernel.panic_on_oops"
 	echo 0 > "$S/st/boots"; : > "$S/st/events"
 	printf 'window: sim\nreset: approved\nreboot: approved\n' > "$S/home/handoffs/OwnDriver/window/APPROVED"
+    case $1 in identity_*) echo "stage: W0" >> "$S/home/handoffs/OwnDriver/window/APPROVED" ;; esac
 	shims "$S"
 	cat > "$S/q36/start-35b-batch.sh" <<'EOF'
 #!/bin/sh
@@ -118,6 +119,13 @@ boot_power_on() {
 		bind_nvidia "$S"; touch "$S/st/persistenced"
 	fi
 	if [ "$2" = 1 ] && [ -e "$S/st/unit-enabled" ] && [ -e "$S/etc/systemd/system/aien-owndriver-window.service" ]; then
+		u=$S/etc/systemd/system/aien-owndriver-window.service
+        if ! grep -Fxq "WorkingDirectory=$S/repo" "$u" || ! grep -Fxq 'ExecStart=/bin/sh ./window/d2-boot.sh' "$u"; then
+            echo "invalid unit target" >> "$S/st/events"
+            return 1
+        fi
+        [ ! -e "$S/st/add_ogd_after_boot" ] || touch "$S/build/ogd"
+        [ ! -e "$S/st/alter_w0_after_boot" ] || echo '# changed' >> "$S/build/w0"
 		echo "unit runs" >> "$S/st/events"
 		(cd "$S/repo" && OWNDRIVER_WINDOW_ROOT=$S PATH="$S/bin:$PATH" sh "$S/repo/window/d2-boot.sh") > "$S/st/unit-$n.out" 2>&1 ||
 			echo "unit exit $?" >> "$S/st/events"
@@ -139,6 +147,9 @@ run_window() {
 shims() {
 	S=$1; B=$S/bin
 	w() { printf '#!/bin/sh\nS=%s\nD=$S/sys/bus/pci/devices/%s\n%s\n' "$S" "$BDF" "$2" > "$B/$1"; chmod +x "$B/$1"; }
+	w ss '[ ! -e "$S/st/ss_fail" ] || exit 1
+[ ! -e "$S/st/unrecognized" ] || echo "LISTEN 0 1 127.0.0.1:18091"
+exit 0'
 	w sudo '[ "$1" = -n ] && shift
 exec "$@"'
 	w systemctl 'echo "systemctl $*" >> $S/st/events
@@ -206,7 +217,8 @@ case $f in $S/dev/vfio/*) cat $S/st/modes/$(basename $f) ;; *) exec /usr/bin/sta
 nvgrace-gpu-vfio-pci) for a in 31C2 2941 2348 2345 2342; do echo "alias: pci:v000010DEd0000${a}sv*sd*bc*sc*i*"; done ;;
 *) exit 1 ;;
 esac'
-	w lsinitramfs 'echo usr/lib/modules/sim/kernel/drivers/vfio/pci/vfio-pci.ko'
+	w lsinitramfs '[ ! -e "$S/st/initramfs_fail" ] || exit 1
+echo usr/lib/modules/sim/kernel/drivers/vfio/pci/vfio-pci.ko'
 	w spark-window 'echo free'
 }
 
@@ -272,6 +284,49 @@ check "W2 bound vfio-pci, then W7 unbound it (FLR)" "grep -q 'bind vfio-pci' $S/
 check "w0 ran on the device" "grep -q '^w0 000f:01:00.0 20' $S/st/events"
 check "W4/W5 logged NOT_RUN (no build/ogd)" "grep -q \"W-boot NOT_RUN\" $(L)/*-run.log && grep -q \"W-hello NOT_RUN\" $(L)/*-run.log"
 check "panic sysctls were 10/1 during W2" "grep -q 'sysctl kernel.panic=10 kernel.panic_on_oops=1' $S/st/events"
+
+CASE=identity_up; echo "case $CASE"; mkroot "$CASE"
+run_window "$S" sh window/d2-pre.sh --go W0
+boots 2; restored
+check "identity ran exactly once" "test \$(grep -c '^w0 ' $S/st/events) = 1"
+check "cleared identity receipts" "[ ! -e $(L)/identity-service ] && [ ! -e $(L)/identity-executable.sha256 ]"
+
+stop_sim_service() { kill "$(cat "$S/st/35b")"; rm -f "$S/st/35b"; }
+CASE=identity_down; echo "case $CASE"; mkroot "$CASE"; stop_sim_service
+run_window "$S" sh window/d2-pre.sh --go W0
+boots 2
+check "previously idle port kept idle" "! alive35b && test \$(grep -c '^start35b ' $S/st/events) = 1 && grep -q 'WINDOW CLOSED' $S/home/handoffs/BOARD.md"
+
+CASE=identity_foreign_service; echo "case $CASE"; mkroot "$CASE"
+printf '%s\0' test-foreign-argument >> "$S/proc/$(cat "$S/st/35b")/cmdline"
+run_window "$S" sh window/d2-pre.sh --go W0
+boots 0; untouched
+check "foreign command line kept out of logs" "! grep -rqs test-foreign-argument $(L) && grep -q 'another launch recipe' $(L)/*-pre.log"
+
+CASE=identity_downgrade; echo "case $CASE"; mkroot "$CASE"
+run_window "$S" sh window/d2-pre.sh --go D2
+boots 0; untouched
+check "identity authorization refuses broader stage" "grep -q 'approval does not name this stage' $(L)/*-pre.log"
+
+for refusal in initramfs_fail ss_fail unrecognized ogd; do
+    CASE=identity_$refusal; echo "case $CASE"; mkroot "$CASE"; stop_sim_service
+    if [ "$refusal" = ogd ]; then touch "$S/build/ogd"; else touch "$S/st/$refusal"; fi
+    run_window "$S" sh window/d2-pre.sh --go W0
+    boots 0
+    check "failed before arming the window" "grep -q 'cmd exit 1' $S/st/events && [ ! -e $(L)/state ] && [ ! -e $S/st/unit-enabled ]"
+done
+
+for mutation in add_ogd_after_boot alter_w0_after_boot; do
+    CASE=identity_$mutation; echo "case $CASE"; mkroot "$CASE"; touch "$S/st/$mutation"
+    run_window "$S" sh window/d2-pre.sh --go W0
+    boots 2; restored
+    check "post-boot mutation refused before binding" "! grep -q '^bind vfio-pci' $S/st/events && ! grep -q '^w0 ' $S/st/events"
+done
+
+CASE=identity_restore_failure; echo "case $CASE"; mkroot "$CASE"; echo 1 > "$S/st/nvidia_bad_boots"
+run_window "$S" sh window/d2-pre.sh --go W0
+boots 2
+check "failed restore requests attended recovery" "grep -q 'Attended recovery required' $(L)/*-restore.log && test \"\$(cat $(L)/state)\" = 'restore W0'"
 
 CASE=rebind;      echo "case $CASE: D2 window, RESTORE_PATH=rebind"; mkroot $CASE
 run_window "$S" env RESTORE_PATH=rebind sh window/d2-pre.sh --go D2
@@ -392,7 +447,7 @@ check "D3 exec ran in isolated simulator" "grep -q '^ogd exec$' $S/st/events"
 boots 2; restored
 
 CASE=stale;       echo "case $CASE: boot unit left over with no state"; mkroot $CASE
-cp "$R/window/aien-owndriver-window.service" "$S/etc/systemd/system/"; touch "$S/st/unit-enabled"
+sed "s|@CHECKOUT@|$S/repo|g" "$R/window/aien-owndriver-window.service" > "$S/etc/systemd/system/aien-owndriver-window.service"; touch "$S/st/unit-enabled"
 boot_power_on "$S" 1
 check "unit removed itself" "[ ! -e $S/etc/systemd/system/aien-owndriver-window.service ] && [ ! -e $S/st/unit-enabled ]"
 check "no driver change" "! grep -q 'bind vfio-pci' $S/st/events"
