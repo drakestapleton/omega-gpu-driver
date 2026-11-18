@@ -1,5 +1,5 @@
 #!/bin/sh
-# window/d2-run.sh --go D2|D3 -- W2..W7, run by the boot unit after the reboot that d2-pre.sh --go started.
+# window/d2-run.sh --go W0|D2|D3 -- W2..W7, run by the boot unit after the reboot that d2-pre.sh --go started.
 # Status: NOT_RUN.
 #   W2 state "restore" and remove the hold-back file FIRST (any later reboot is a normal one that ends in R),
 #      check no nvidia module, kernel.panic=10 + panic_on_oops=1 (an oops reboots into R), bind vfio-pci
@@ -18,9 +18,9 @@ set -eu
 R=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 . "$R/window/common.sh"
 LOG=$LOGDIR/d2-$(date -u +%Y%m%dT%H%M%SZ)-run.log
-[ "${1:-}" = --go ] || { echo "usage: $0 --go D2|D3 (window only)"; exit 2; }
+[ "${1:-}" = --go ] || { echo "usage: $0 --go W0|D2|D3 (window only)"; exit 2; }
 STAGE=${2:-}
-case $STAGE in D2 | D3) ;; *) echo "usage: $0 --go D2|D3"; exit 2 ;; esac
+case $STAGE in W0 | D2 | D3) ;; *) echo "usage: $0 --go W0|D2|D3"; exit 2 ;; esac
 
 # W2 -------------------------------------------------------------------------
 release() {
@@ -31,7 +31,7 @@ release() {
 	echo | sudo -n tee "$DEV/driver_override" >/dev/null || true
 	pm_auto
 	log "W7 driver=$(drv) override='$(cat "$DEV/driver_override")' power=$(cat "$DEV/power/control")"
-	if [ "$(cat "$RPATH" 2>/dev/null || true)" = rebind ]; then
+	if [ "$STAGE" != W0 ] && [ "$(cat "$RPATH" 2>/dev/null || true)" = rebind ]; then
 		board "$STAGE run ended rc=$rc, log $LOG; restoring by rebind (reboot fallback inside d2-restore)"
 		exec sh "$R/window/d2-restore.sh" --go
 	fi
@@ -40,7 +40,11 @@ release() {
 	sudo -n systemctl reboot
 }
 # From here on every exit, including a refusal below, goes through W7 and ends in R.
+if [ "$STAGE" = W0 ]; then
+    echo "restore W0" > "$STATE"
+else
 echo restore > "$STATE"
+fi
 trap release EXIT
 sudo -n rm -f "$HOLD"
 [ ! -e "$HOLD" ] && log "W2 ($STAGE) state 'restore'; hold-back removed: the next boot loads nvidia again and runs R" ||
@@ -50,7 +54,13 @@ exec 9>>"$GB10_LOCK"
 flock -n 9 || die "$GB10_LOCK is held: something started a GPU job after the reboot"
 if [ "$(nv_modules)" -ne 0 ]; then die "nvidia is loaded: the hold-back did not take"; fi
 # Recheck after reboot, but only after recovery is armed and before any VFIO binding.
-[ "$STAGE" = D2 ] || has_mode exec || die "D3 needs build/ogd with a successful exact 'exec' mode"
+if [ "$STAGE" = W0 ]; then
+    case $(cat "$IDENTITY") in up | down) ;; *) die "missing identity service state" ;; esac
+    [ ! -e "$BUILD/ogd" ] && [ ! -L "$BUILD/ogd" ] || die "identity-only checkout contains build/ogd"
+    sha256sum -c --quiet "$W0SUM" || die "identity executable changed"
+else
+    [ "$STAGE" = D2 ] || has_mode exec || die "D3 needs build/ogd with a successful exact 'exec' mode"
+fi
 
 
 sudo -n sysctl -q kernel.panic=10 kernel.panic_on_oops=1
@@ -75,6 +85,10 @@ log "W2 PASS: $BDF on vfio-pci, /dev/vfio/$GRP root:root:600 (programs run as ro
 # W3 -------------------------------------------------------------------------
 pm_on
 run_logged sudo -n "$BUILD/w0" "$BDF" "$GRP"
+if [ "$STAGE" = W0 ]; then
+    log "W3 PASS: identity read; closing the identity-only window"
+    exit 0
+fi
 if has_mode ident; then
 	pm_on
 	run_logged sudo -n "$BUILD/ogd" ident "$BDF" "$GRP" "$FW" "$BUILD/fw"

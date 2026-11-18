@@ -10,7 +10,8 @@ LOG=$LOGDIR/d2-$(date -u +%Y%m%dT%H%M%SZ)-boot.log
 s=$(cat "$STATE" 2>/dev/null || true)
 log "boot unit: state '$s'"
 case $s in
-"run D2" | "run D3") exec sh "$R/window/d2-run.sh" --go "${s#run }" ;;
+"run W0" | "run D2" | "run D3") exec sh "$R/window/d2-run.sh" --go "${s#run }" ;;
+"restore W0") exec sh "$R/window/d2-restore.sh" --go W0 ;;
 restore) exec sh "$R/window/d2-restore.sh" --go ;;
 *)
 	sudo -n systemctl disable aien-owndriver-window.service >/dev/null 2>&1 || true
