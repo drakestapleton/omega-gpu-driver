@@ -79,7 +79,12 @@ rm -f "$listing"
 log "initramfs has no nvidia/nvidia_uvm/nvidia_modeset/nvidia_drm"
 modinfo -n vfio-pci >/dev/null 2>&1 || die "vfio-pci module not available"
 p=$(live_pid)
-if [ -n "$p" ]; then
+if [ -n "$p" ] && [ "$STAGE" = W0 ]; then
+    # An unrelated service can have sensitive command-line options. Compare in memory.
+    [ "$(snap35b "$p")" = "$(snap_expected)" ] || die "port 18091 belongs to another launch recipe. Wait for its owner"
+    snap_expected > "$SNAP"
+    log "35B pid $p matches the restore recipe"
+elif [ -n "$p" ]; then
 	snap35b "$p" > "$SNAP.now"
 	snap_expected > "$SNAP.want"
 	if cmp -s "$SNAP.now" "$SNAP.want"; then
@@ -128,8 +133,7 @@ flock -n 9 || die "$GB10_LOCK is held by another GPU job: wait for it"
 if [ "$STAGE" = W0 ]; then
     p=$(live_pid)
     if [ -n "$p" ]; then
-        snap35b "$p" > "$SNAP.now"
-        snap_expected | cmp -s - "$SNAP.now" || die "service changed before the identity window"
+        [ "$(snap35b "$p")" = "$(snap_expected)" ] || die "service changed before the identity window"
         before=up
     else
         listeners=$(ss -Hltn 'sport = :18091') || die "could not inspect port 18091"

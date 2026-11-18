@@ -297,6 +297,12 @@ run_window "$S" sh window/d2-pre.sh --go W0
 boots 2
 check "previously idle port kept idle" "! alive35b && test \$(grep -c '^start35b ' $S/st/events) = 1 && grep -q 'WINDOW CLOSED' $S/home/handoffs/BOARD.md"
 
+CASE=identity_foreign_service; echo "case $CASE"; mkroot "$CASE"
+printf '%s\0' test-foreign-argument >> "$S/proc/$(cat "$S/st/35b")/cmdline"
+run_window "$S" sh window/d2-pre.sh --go W0
+boots 0; untouched
+check "foreign command line kept out of logs" "! grep -rqs test-foreign-argument $(L) && grep -q 'another launch recipe' $(L)/*-pre.log"
+
 CASE=identity_downgrade; echo "case $CASE"; mkroot "$CASE"
 run_window "$S" sh window/d2-pre.sh --go D2
 boots 0; untouched
