@@ -71,6 +71,19 @@ policy with its own monotonic clock and approved pause. No production timing or 
 policy is asserted by a synthetic check-count simulation. Warm/resume, confidential
 compute and firmware debug variants are not implemented by this cold-production path.
 
+## Full-size host image
+
+`tests/arena_large.sh FIRMWARE VERIFIED_GB20B_PACKAGE` compiles the native composer and reads the real
+inputs from the signed-firmware package. The test stages 76,496,896 bytes in an anonymous host mapping.
+It checks all 74,969,088 firmware bytes, 18,303 leaf pages and their parent pointers, the bootloader,
+both signatures, the FMC and its key and digest. The test fixture supplies model addresses and system
+parameters. The finite byte model in `tests/arena_bytes.lean` proves the upper bank fits, a byte write
+round-trips and the other bytes in its word are preserved.
+
+The host composer admits 80 MiB. The existing owned device-window policy in `chan/gmmu.om` admits
+8 MiB. Physical transport, real device addresses, cache visibility and firmware launch still need
+hardware qualification.
+
 ## Composed launcher and native effect seam
 
 `build.sh` builds `build/w0`, `build/fwprep` and the model-only `build/ogd`. The latter

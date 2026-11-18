@@ -18,7 +18,7 @@ build "$R/gsp/owned.om"
 "$t/replay"
 echo 'boot_dma: PASS exact owned staging, generations, publication refusal and timeout quarantine; hardware NOT_RUN'
 sha256sum "$t/all.om" "$t/replay"
-sed 's/r = mapwrite get mmwh 0 0 arbuf 0 get arused 0/r = long get arused 0/' "$R/gsp/owned.om" > "$t/nocopy.om"
+sed 's/if not arstdata get mmwh 0 get arused 0/if false/' "$R/gsp/owned.om" > "$t/nocopy.om"
 build "$t/nocopy.om"
 if "$t/replay"; then echo 'boot_dma: SURVIVED staging'; exit 1; else rc=$?; fi
 [ "$rc" = 1 ] || { echo 'boot_dma: INVALID staging mutant'; exit 2; }

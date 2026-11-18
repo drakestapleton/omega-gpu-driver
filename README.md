@@ -435,8 +435,9 @@ replies populate `pareply`. Header success and the RM body status are separate c
 leave the consumer reply buffer unchanged. Hardware `chan/chan.om` bind/disable/idle still trap.
 
 `arbuild` composes the full WPR/libos/log page tables/cached args/shared queue/radix3/bootloader/
-signature/FMC/FMC-args/COT image into `arbuf`, bounded by `arcap <= 16777216`; input staging `arin`
-has the same fixed bound. `arsrc/arslen[0..7)` select ELF, RM signature, bootloader, FMC, FMC hash,
+signature/FMC/FMC-args/COT image up to `arcap <= 83886080` bytes. Use `arinput` and `aroutput`
+for offsets in this range. The first 16 MiB retains the existing `arin` and `arbuf` byte spans. The
+upper 64 MiB uses little-endian words. The physical provider has its own admission limits. `arsrc/arslen[0..7)` select ELF, RM signature, bootloader, FMC, FMC hash,
 FMC key and FMC signature. `arcfg[0..10)` carries explicit profile, DMA width, heap IOVA/size, GPU
 instance, regkeys, bootloader code/data/manifest offsets and serialized registry length. `aroff/arsize`
 describe all regions; `arcmd/arstat` are queue offsets, `araddr 15` the FMC-args IOVA, `arcot/arclen`
