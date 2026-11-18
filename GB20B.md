@@ -47,10 +47,12 @@ sizes are not applied to GB20B. Common WPR/FMC-args layout follows the generated
 WPR HAL. The selected FMC and its 48-byte hash, 384-byte key and 384-byte signature
 are copied to the bounded aligned arena. COT v2 leaves every FRTS field zero.
 These profile assertions describe the caller's checked extraction, NOT cryptographic
-verification. Existing `fwprep` still extracts GB10B only; it is NOT a GB20B package
-loader. A composed caller must extract and validate the distinct GB20B archives and
-select gb20y before setting these fields. Passing GB10B bytes and lying about their
-provenance is not supported or authenticated by this library.
+verification. `fwprep FWFILE OGKMSRC OUTDIR gb20b` prepares this profile offline.
+It selects the gb20y signature and both GB20B production archives, checks the SHA-256 of
+all three complete inputs against the vendor pins, then creates a fresh output directory and publishes the boot image and FMC
+inputs. It writes `fw.gb20b.manifest` last. An existing output directory is refused. The default
+three-argument invocation prepares the historical GB10B profile. The board identity
+and the physical launch still require hardware qualification.
 
 `gsp/sec2.om:s2boot` takes actual BOOT_42 plus explicit profile/package and refuses a
 mismatch before register access. It requires silicon, SEC2 present and FMC enabled;
@@ -71,8 +73,8 @@ compute and firmware debug variants are not implemented by this cold-production 
 
 ## Composed launcher and native effect seam
 
-`build.sh` builds ONLY `build/w0` and `build/fwprep`. There is no `build/ogd`, no composed
-`boot`, `hello` or `exec`, and no end-to-end native GPU startup. Host units cover
+`build.sh` builds `build/w0`, `build/fwprep` and the model-only `build/ogd`. The latter
+accepts `model` and `model-trace` and refuses a physical launch with exit 95. Host units cover
 protocol building, modeled boot/RPC, resource records and queue/completion ownership;
 their passing tests do not create a launcher. `gsp/dispatch.om` still refuses hardware.
 `chan/dma.om` and `gsp/mmio.om` target Linux VFIO/map handles, NOT native Aienux capabilities.

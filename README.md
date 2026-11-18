@@ -23,7 +23,7 @@ The 2026-10-28 candidate corrects the common-mode GB10B MCTP-header oracle defec
 and adds a separate source-selected GB20B COTv2 arena and SEC2 response path.
 See [GB20B.md](GB20B.md) for exact vendor/reference pins, mismatch refusals,
 host-only scope, composed-launcher/native-effect gaps and the **unexecuted**
-minimal W0 authorization procedure. `fwprep` remains GB10B-only; `gpchip` does
+minimal W0 authorization procedure. `fwprep` accepts an explicit `gb20b` profile for offline firmware preparation. `gpchip` does
 not admit GB20B to the existing GB10B transport. No physical boot/RPC/compute ran.
 
 ## W0: bind, read identity, release
@@ -341,7 +341,10 @@ Nothing installs `/dev/nvidia-uvm`, replaces a module, or closes the ROADMAP row
 
 `fwprep FWFILE OGKMSRC OUTDIR` reads the signed `gsp_ga10x.bin` (unchanged) and the NVIDIA open-source
 bindata tables, and writes `fmc.img`, `fmc.hash`, `fmc.pubkey`, `fmc.sig`, `bl.img` and, last,
-`fw.manifest`. Channel ops other than the simulator (mode 0) trap; on the GB10 they go through GSP RPC.
+`fw.manifest`. Add `gb20b` as the fourth argument to prepare the pinned GB20B production
+inputs in a fresh directory. Its commit marker is `fw.gb20b.manifest`.
+`sh tests/fw_diff.sh` compares both profiles against the independent extractors.
+Channel ops other than the simulator (mode 0) trap; on the GB10 they go through GSP RPC.
 
 The hardware backing assumption is now explicit: `mmwinit` keeps the simulator array; `mmwalloc` owns
 shared anonymous `mapnew` memory and CPU accesses use the live handle plus offset. The IOVA, CPU base

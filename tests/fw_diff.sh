@@ -32,16 +32,34 @@ run() { nice -n 19 taskset -c "${AIEN_TEST_CPUS:-0-9,15-19}" "$@"; }
 fail() { echo "fw_diff: FAIL $2"; exit "$1"; }
 
 FW_SHA=32cb7cf3e77f97e92f6e92135939ccb3ba382748144569c0dfccf3338d43d963
-FMC_C=g_bindata_kgspGetBinArchiveGspRmFmcGfwProdSigned_GB10B.c
-BOOT_C=g_bindata_kgspGetBinArchiveGspRmBoot_GB10B.c
-FMC_F=kgspGetBinArchiveGspRmFmcGfwProdSigned_GB10B
-BOOT_F=kgspGetBinArchiveGspRmBoot_GB10B
-FMC_C_SHA=2861be1864befa21e4fe4a5d088dae816de8cd8f03359de9f7d35cff910c8957
-BOOT_C_SHA=c9c0c0073837b8e38ef6fc94c3c531d6f03b22003fe084b0f9066631f4a0397b
-FMC_IMG_SHA=b13ead4b9a6b8a0d268f3094cc4f4521d6be8a9a525edbc9a8f3f397c86f1f2e
-BL_IMG_SHA=427a691d8453f02548d395f40ac900eb0d5b8ea864e8f14f958eef890ba400a2
-# 0xa00 = 2560, 0xa600 = 42496, 0xb000 = 45056, 0x24d00 = 150784
-DESC_PIN='version=5 bootloader_off=0 bootloader_size=0 bl_param_off=0 bl_param_size=0 elf_off=0 elf_size=0 app_version=0 manifest_off=0 manifest_size=2560 mdata_off=2560 mdata_size=42496 mcode_off=45056 mcode_size=150784 monitor_enabled=1'
+case "${1:-gb10b}" in
+gb10b)
+    family=gb10y
+    chip=GB10B
+    manifest=fw.manifest
+    FMC_C_SHA=2861be1864befa21e4fe4a5d088dae816de8cd8f03359de9f7d35cff910c8957
+    BOOT_C_SHA=c9c0c0073837b8e38ef6fc94c3c531d6f03b22003fe084b0f9066631f4a0397b
+    FMC_IMG_SHA=b13ead4b9a6b8a0d268f3094cc4f4521d6be8a9a525edbc9a8f3f397c86f1f2e
+    BL_IMG_SHA=427a691d8453f02548d395f40ac900eb0d5b8ea864e8f14f958eef890ba400a2
+    fmc_size=195912; boot_size=196608; mdata_size=42496; mcode_off=45056
+    ;;
+gb20b)
+    family=gb20y
+    chip=GB20B
+    manifest=fw.gb20b.manifest
+    FMC_C_SHA=035179cfd878d6bed7308842b0d95612fbb0390149ebee7532b23f375727d8b6
+    BOOT_C_SHA=71e3c512eaa78c60518f6c907826df36bed8e9cbbe8ea8257ca0b1c45d131dec
+    FMC_IMG_SHA=b92f83c1250019af11162d9ee471b8fb74081ea598cf6added0bee7a3663e2be
+    BL_IMG_SHA=6da8510c912ccd5a8b73f9a5cce9e0f4ea657aa430431d2f8e4874834aeadb94
+    fmc_size=212296; boot_size=212992; mdata_size=58880; mcode_off=61440
+    ;;
+*) fail 2 "unknown test profile" ;;
+esac
+FMC_F=kgspGetBinArchiveGspRmFmcGfwProdSigned_$chip
+BOOT_F=kgspGetBinArchiveGspRmBoot_$chip
+FMC_C=g_bindata_$FMC_F.c
+BOOT_C=g_bindata_$BOOT_F.c
+DESC_PIN="version=5 bootloader_off=0 bootloader_size=0 bl_param_off=0 bl_param_size=0 elf_off=0 elf_size=0 app_version=0 manifest_off=0 manifest_size=2560 mdata_off=2560 mdata_size=$mdata_size mcode_off=$mcode_off mcode_size=150784 monitor_enabled=1"
 G=$OGKM/src/nvidia/generated
 
 got=$(sha256sum "$OMC" | cut -d' ' -f1)
@@ -64,7 +82,7 @@ cat "$SHA2_OM" "$INFL_OM" "$FW_OM" "$BD_OM" "$FWPREP_OM" | run "$OMC" > "$t/fwpr
 chmod +x "$t/fwprep"
 
 # ---- positive run on the real inputs ----
-run "$t/ck_gsp_fw_inspect" inspect "$FW" > "$t/insp.txt" || fail 2 "C inspect refused the real firmware"
+run "$t/ck_gsp_fw_inspect" inspect "$FW" --family "$family" > "$t/insp.txt" || fail 2 "C inspect refused the real firmware"
 run "$t/ck_gsp_bindata_extract" extract "$G/$FMC_C" > "$t/fmc.txt" || fail 2 "C extract refused FMC"
 run "$t/ck_gsp_bindata_extract" extract "$G/$BOOT_C" > "$t/boot.txt" || fail 2 "C extract refused boot"
 mkdir "$t/cfmc" "$t/cboot"
@@ -83,7 +101,7 @@ while [ $# -ge 2 ]; do
   outs="$outs $1:$2"
   shift 2
 done
-printf 'fwprep wrote fw.manifest\nfwprep RESULT OK\n' >> "$t/want.txt"
+printf 'fwprep wrote %s\nfwprep RESULT OK\n' "$manifest" >> "$t/want.txt"
 
 sec() { sed -n "s/^section [0-9]* $1 type=[0-9]* offset=\([0-9]*\) size=\([0-9]*\)\$/offset=\1 size=\2/p" "$t/insp.txt"; }
 names='version bootloader_off bootloader_size bl_param_off bl_param_size elf_off elf_size app_version manifest_off manifest_size mdata_off mdata_size mcode_off mcode_size monitor_enabled swbrom_code_off swbrom_code_size swbrom_data_off swbrom_data_size fb_reserved signed_as_code'
@@ -96,7 +114,7 @@ desc=$(set -- $words; for n in $names; do printf ' %s=%s' "$n" "$1"; shift; done
   echo "build_id $(sed -n 's/^build_id //p' "$t/insp.txt")"
   echo "fw_file bytes=$(wc -c < "$FW") sha256=$(sed -n 's/^sha256_file //p' "$t/insp.txt")"
   echo "fwimage $(sec '\.fwimage') sha256=$(sed -n 's/^sha256_fwimage \([0-9a-f]*\) .*/\1/p' "$t/insp.txt")"
-  echo "fwsignature .fwsignature_gb10y $(sec '\.fwsignature_gb10y') sha256=$(sed -n 's/^sha256_signature //p' "$t/insp.txt")"
+  echo "fwsignature .fwsignature_$family $(sec "\.fwsignature_$family") sha256=$(sed -n 's/^sha256_signature //p' "$t/insp.txt")"
   echo "fmc_src $FMC_C bytes=$(wc -c < "$G/$FMC_C") sha256=$FMC_C_SHA"
   echo "boot_src $BOOT_C bytes=$(wc -c < "$G/$BOOT_C") sha256=$BOOT_C_SHA"
   echo "bl_desc UCODE_DESC_PROD$desc"
@@ -105,9 +123,18 @@ desc=$(set -- $words; for n in $names; do printf ' %s=%s' "$n" "$1"; shift; done
 } > "$t/manifest.want"
 
 o=$t/out
-mkdir "$o"
-echo stale > "$o/fw.manifest"
-run "$t/fwprep" "$FW" "$OGKM" "$o" > "$t/om.txt" 2> "$t/om.err"
+if [ "$chip" = GB10B ]; then
+  mkdir "$o"
+  echo stale > "$o/$manifest"
+fi
+run_profile() {
+  if [ "$chip" = GB20B ]; then
+    run "$t/fwprep" "$@" gb20b
+  else
+    run "$t/fwprep" "$@"
+  fi
+}
+run_profile "$FW" "$OGKM" "$o" > "$t/om.txt" 2> "$t/om.err"
 rc=$?
 [ "$rc" -eq 0 ] || { cat "$t/om.err"; tail -n 3 "$t/om.txt"; fail 1 "fwprep exit $rc on the real inputs"; }
 [ -s "$t/om.err" ] && fail 1 "fwprep wrote to stderr on success"
@@ -119,17 +146,17 @@ fi
 for p in $outs; do
   cmp -s "${p#*:}" "$o/${p%%:*}" || fail 1 "${p%%:*} differs from the C output"
 done
-if ! cmp -s "$t/manifest.want" "$o/fw.manifest"; then
-  diff "$t/manifest.want" "$o/fw.manifest" | head -n 6
+if ! cmp -s "$t/manifest.want" "$o/$manifest"; then
+  diff "$t/manifest.want" "$o/$manifest" | head -n 6
   fail 1 "fw.manifest differs from the one rebuilt from the C outputs"
 fi
 [ "$(ls "$o" | wc -l)" -eq 6 ] || fail 1 "OUTDIR holds other files: $(ls "$o" | tr '\n' ' ')"
 [ "$(sha256sum < "$o/fmc.img" | cut -d' ' -f1)" = "$FMC_IMG_SHA" ] || fail 1 "fmc.img sha256 pin"
-[ "$(wc -c < "$o/fmc.img")" -eq 195912 ] || fail 1 "fmc.img size pin"
+[ "$(wc -c < "$o/fmc.img")" -eq "$fmc_size" ] || fail 1 "fmc.img size pin"
 [ "$(sha256sum < "$o/bl.img" | cut -d' ' -f1)" = "$BL_IMG_SHA" ] || fail 1 "bl.img sha256 pin"
-[ "$(wc -c < "$o/bl.img")" -eq 196608 ] || fail 1 "bl.img size pin"
-grep -qF "bl_desc UCODE_DESC_PROD $DESC_PIN " "$o/fw.manifest" || fail 1 "descriptor pin"
-echo "fw_diff: positive PASS ($n stdout lines, 5 outputs and fw.manifest identical to the C referees)"
+[ "$(wc -c < "$o/bl.img")" -eq "$boot_size" ] || fail 1 "bl.img size pin"
+grep -qF "bl_desc UCODE_DESC_PROD $DESC_PIN " "$o/$manifest" || fail 1 "descriptor pin"
+echo "fw_diff: $chip positive PASS ($n stdout lines, 5 outputs and $manifest identical to the C referees)"
 
 # ---- negative controls ----
 # edit_line SRC LINE OLD NEW DST: replace line LINE (which must read OLD) with NEW; exactly once
@@ -166,6 +193,36 @@ cref() {
   r=$?
   [ "$r" -eq 2 ] || fail 1 "control $nm: C referee exit $r, want 2"
 }
+
+if [ "$chip" = GB20B ]; then
+  # Keep the container parseable and keep the archives' extracted bytes valid.
+  # Only the selected input's digest changes. Each failure must precede publication.
+  expect_refusal() {
+    run_profile "$1" "$2" "$t/red-out" > "$t/red.log"
+    status=$?
+    [ "$status" = 2 ] && [ ! -e "$t/red-out" ] &&
+      tail -n1 "$t/red.log" | grep -Fxq "$3" || fail 1 "control $4: exit $status or wrong refusal"
+    echo "fw_diff: $chip refused $4"
+  }
+  cp "$FW" "$t/appended.bin" && printf x >> "$t/appended.bin" || fail 2 "copy firmware"
+  expect_refusal "$t/appended.bin" "$OGKM" "fwprep REFUSED GB20B input digest" firmware-digest
+  for archive in "$FMC_C" "$BOOT_C"; do
+    tree altered "$G/$FMC_C" "$G/$BOOT_C" || fail 2 "copy archives"
+    printf '\n' >> "$t/altered/src/nvidia/generated/$archive" || fail 2 "edit archive"
+    expect_refusal "$FW" "$t/altered" "fwprep REFUSED GB20B input digest" "$archive"
+  done
+  tree wrong "$G/g_bindata_kgspGetBinArchiveGspRmFmcGfwProdSigned_GB10B.c" "$G/$BOOT_C" || fail 2 "copy wrong family"
+  expect_refusal "$FW" "$t/wrong" "fwprep REFUSED unexpected function kgspGetBinArchiveGspRmFmcGfwProdSigned_GB10B in $FMC_C" cross-family
+  # The GB20B run claims a new directory before writing anything. A second run cannot alter it.
+  (cd "$o" && sha256sum ./*) > "$t/sealed"
+  run_profile "$FW" "$OGKM" "$o" > "$t/reuse.log"
+  [ "$?" = 3 ] && tail -n1 "$t/reuse.log" | grep -Fxq "fwprep FAILED makedir $o: File exists" || fail 1 "existing directory accepted"
+  (cd "$o" && sha256sum -c "$t/sealed") >/dev/null || fail 1 "existing package modified"
+  run "$t/fwprep" "$FW" "$OGKM" "$o" gb20b-extra > "$t/bad-profile.log" 2>&1
+  [ "$?" = 1 ] && grep -Fxq 'usage: fwprep FWFILE OGKMSRC OUTDIR [gb20b]' "$t/bad-profile.log" || fail 1 "unknown profile accepted"
+  echo "fw_diff: GB20B PASS (all five output files and manifest match, six negative controls)"
+  exit 0
+fi
 
 # 1 truncated firmware (ends inside .fwsignature_gb10y)
 head -c 74985600 "$FW" > "$t/trunc.bin"
@@ -229,6 +286,7 @@ neg=$((neg + 1))
 run "$t/fwprep" "$FW" "$OGKM" > /dev/null 2> "$t/usage.err"
 r=$?
 [ "$r" -eq 1 ] || fail 1 "control usage: fwprep exit $r, want 1"
-grep -qx 'usage: fwprep FWFILE OGKMSRC OUTDIR' "$t/usage.err" || fail 1 "control usage: stderr"
+grep -Fxq 'usage: fwprep FWFILE OGKMSRC OUTDIR [gb20b]' "$t/usage.err" || fail 1 "control usage: stderr"
 neg=$((neg + 1))
 echo "fw_diff: PASS ($n stdout lines and 6 files identical to the C referees; $neg/9 negative controls refused)"
+sh "$0" gb20b || exit $?
