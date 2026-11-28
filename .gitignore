@@ -3,3 +3,4 @@ qemu/bench/initramfs.cpio.gz
 qemu/bench/run.??????
 qemu/bench/root.??????
 tests/__pycache__/
+tests/nvidia-580.173.02-sm121/__pycache__/

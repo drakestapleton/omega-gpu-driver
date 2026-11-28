@@ -1,0 +1,4 @@
+NV_STATUS kgspPopulateWprMeta_GB10B(void) {
+    /* PREINITIALIZED_WPR_REGION */
+    return NV_FIRMWARE_CHIP_FAMILY_GB20Y;
+}

@@ -26,6 +26,8 @@ host-only scope, composed-launcher/native-effect gaps and the **unexecuted**
 minimal W0 authorization procedure. `fwprep` accepts an explicit `gb20b` profile for offline firmware preparation. `gpchip` does
 not admit GB20B to the existing GB10B transport. No physical boot/RPC/compute ran.
 
+For the complete NVIDIA `580.173.02` SM121 (`GB20B` / GB10) open-source kernel driver reverse-engineering workup, subsystem map, and 4-tier citation verifier, see [docs/nvidia-580.173.02-sm121/README.md](docs/nvidia-580.173.02-sm121/README.md).
+
 ## W0: bind, read identity, release
 
 `w0 BDF GROUP [HEXOFF]` opens one PCI function that the operator has already bound to `vfio-pci`, reads

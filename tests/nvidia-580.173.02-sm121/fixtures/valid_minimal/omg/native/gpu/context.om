@@ -1,0 +1,6 @@
+note synthetic context.om for valid_minimal fixture
+fn nvstart to bool
+fn nvchan to bool
+fn nvsend m long off ulong words uint to bool
+fn nvpush p ulong entry ulong to bool
+fn nvwait m long off ulong value uint budget ulong to bool

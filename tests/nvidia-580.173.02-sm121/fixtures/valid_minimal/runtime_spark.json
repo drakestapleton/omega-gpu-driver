@@ -1,0 +1,62 @@
+{
+  "hostname": "spark-b87b",
+  "lspci_nn": {
+    "rc": 0,
+    "stdout": "000f:01:00.0 VGA compatible controller [0300]: NVIDIA Corporation Device [10de:2e12] (rev a1)\n",
+    "stderr": ""
+  },
+  "lspci_vv": {
+    "rc": 0,
+    "stdout": "000f:01:00.0 VGA compatible controller: NVIDIA Corporation Device 2e12 (rev a1) (prog-if 00 [VGA controller])\n\tSubsystem: NVIDIA Corporation Device 0000\n\tIOMMU group: 20\n\tRegion 0: Memory at 24000000 (64-bit, prefetchable) [size=64M]\n\tCapabilities: [b0] MSI-X: Enable- Count=9 Masked-\n\tCapabilities: [2e0 v1] Address Translation Service (ATS)\n\t\tATSCtl:\tEnable+, Smallest Translation Unit: 00\n\tCapabilities: [2e8 v1] Process Address Space ID (PASID)\n\t\tPASIDCtl: Enable+ Exec- Priv-\n",
+    "stderr": ""
+  },
+  "pci_driver_link": "<UNBOUND>",
+  "sys_pci": {
+    "vendor": "0x10de",
+    "device": "0x2e12",
+    "subsystem_vendor": "0x10de",
+    "subsystem_device": "0x0000",
+    "class": "0x030000",
+    "resource": "0x0000000024000000 0x0000000027ffffff 0x000000000014220c\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000\n0x0000000000000000 0x0000000000000000 0x0000000000000000",
+    "iommu_group": "/sys/kernel/iommu_groups/20"
+  },
+  "lsmod_stdout": "Module                  Size  Used by\n",
+  "modinfo": {
+    "nvidia": {
+      "rc": 0,
+      "summary": ["filename: /lib/modules/7.0.0-1019-nvidia/kernel/nvidia-580-open/nvidia.ko", "version: 580.173.02"],
+      "stderr": ""
+    },
+    "nvidia-uvm": {
+      "rc": 0,
+      "summary": ["filename: /lib/modules/7.0.0-1019-nvidia/kernel/nvidia-580-open/nvidia-uvm.ko", "version: 580.173.02"],
+      "stderr": ""
+    },
+    "nvidia-modeset": {
+      "rc": 0,
+      "summary": ["filename: /lib/modules/7.0.0-1019-nvidia/kernel/nvidia-580-open/nvidia-modeset.ko", "version: 580.173.02"],
+      "stderr": ""
+    },
+    "nvidia-drm": {
+      "rc": 0,
+      "summary": ["filename: /lib/modules/7.0.0-1019-nvidia/kernel/nvidia-580-open/nvidia-drm.ko", "version: 580.173.02"],
+      "stderr": ""
+    },
+    "nvidia-peermem": {
+      "rc": 0,
+      "summary": ["filename: /lib/modules/7.0.0-1019-nvidia/kernel/nvidia-580-open/nvidia-peermem.ko", "version: 580.173.02"],
+      "stderr": ""
+    }
+  },
+  "modprobe_d": {
+    "/etc/modprobe.d/nvidia-graphics-drivers-kms.conf": "options nvidia_drm modeset=1\n",
+    "/etc/modprobe.d/zz-nvidia-drm-override.conf": "options nvidia-drm modeset=0\n",
+    "/etc/modprobe.d/zz-window0-blacklist-nvidia.conf": "blacklist nvidia\ninstall nvidia /bin/false\n"
+  },
+  "proc_version": "<ERR: [Errno 2] No such file or directory: '/proc/driver/nvidia/version'>",
+  "proc_gpu_info": "<ERR: [Errno 2] No such file or directory: '/proc/driver/nvidia/gpus/000f:01:00.0/information'>",
+  "proc_params": "<ERR: [Errno 2] No such file or directory: '/proc/driver/nvidia/params'>",
+  "sys_module_params": {},
+  "ko_tree": {"exists": true},
+  "ext_tree": {"exists": true}
+}
