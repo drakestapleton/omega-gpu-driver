@@ -45,3 +45,8 @@ This repository is a user-space program that reaches the kernel only through
 the VFIO user API (include/uapi/linux/vfio.h, GPL-2.0 WITH Linux-syscall-note).
 Any part that later becomes in-kernel Linux code must be licensed
 MIT OR GPL-2.0-only instead of Apache-2.0.
+
+"Sovereign Intelligence", "AienOS", "Aien", "aienux", "Interplane",
+"Interplane Strand Exchange", "Omega Helix", "Omega Studio",
+"Omega Verdant", "Omegese", and "Hop" are trademarks of M. Drake Stapleton.
+Section 6 of the Apache License does not grant trademark rights.
