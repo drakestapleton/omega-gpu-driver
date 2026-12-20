@@ -5,14 +5,14 @@ driver units are host-exercised against C referees and simulators. The new bound
 replay units below are IMPLEMENTED and HOST_EXERCISED with exact binary parity and behavior mutants.
 Nothing has run on GB10 hardware; nothing here is QUALIFIED. No NVIDIA kernel driver replacement is deployed.**
 
-Parent: [aien-dev/omega-mv](https://github.com/aien-dev/omega-mv), the seeded Omega compiler. This repo
+Parent: [drakestapleton/omega-mv](https://interplane.io/drakestapleton/omega-mv), the seeded Omega compiler. This repo
 keeps two explicit compiler pins. Historical gates and W0 stay on
 `tools/omc.pin`: `397e67040fb74853c6814097fe02ae4e1ebd6f66`,
 SHA-256 `bcfa582892afca8f65e551fe56867d918d86e84540c7381be8fa9ef18d0cf0f6`
 (pending omega-mv#878/#890). New provider/model gates and `build/ogd` use
 `tools/irq-omc.pin`: `78122a72a7bb7129271088b30093e8b3b9b52f8d`,
 SHA-256 `734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`
-(draft [omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045)).
+(draft omega-mv#1045).
 That extension adds typed `eventfd`/`vfioirq` effects; its trust change still
 requires review. Neither compiler dependency is silently treated as merged.
 
@@ -305,9 +305,9 @@ behavioral disagreement, not a compiler or setup failure.
 | `rm/{ioctl,handles,memory,model,uvmclient,import,dispatch,endpoint}.om` (RM escape serving and token-imported per-open CUSE namespaces; explicit HOST_MODEL only) | NVIDIA 580.173.02 ABI/routes and labeled fixture, existing `chan/params.om`/`gsp/rpc.om`; independent Python model and unmodified CUDApp client | `tests/rme_check.py --mutants` and `tests/rms_check.py --mutants --client /tmp/ogd-cudapp-client` under the device-hiding command below | ten structural and ten serving compiling mutants, independent-model red controls and fixture rejection |
 
 
-The service is stacked on draft [#10](https://github.com/aien-dev/omega-gpu-driver/pull/10),
+The service is stacked on draft #10,
 `feat/uvm-page-tables` at `4917e4e218e392526351e05b9169bd00679ac724`. It composes the
-**model-only** command queue from draft [#11](https://github.com/aien-dev/omega-gpu-driver/pull/11)
+**model-only** command queue from draft #11
 (itself on #9), pinned at `b06b3f9a3dd1e74a3099350760cb3d26a3f33577`.
 `UVM_QUEUE_ROOT` locates a checkout containing that commit; the gate reads its committed queue
 units, not mutable working files. `UVM_OMC` must match #10's omc SHA
@@ -321,13 +321,13 @@ consumed record is not proof of a completed replay, TLB invalidate, coherence op
 memory reclamation. The ioctl dispatcher is a server-side model, not a Linux `/dev/nvidia-uvm` endpoint.
 
 The endpoint follow-on is `feat/uvm-endpoint`, stacked on draft
-[#12](https://github.com/aien-dev/omega-gpu-driver/pull/12) at
+#12 at
 `e7aa07f34f5156b0ae129378f4aa46df6be11375`. `uvm/endpoint.om` carries the eight
 ioctls through `sidispatch` in isolated, forked workers, one namespace per open
 file description. Duplicated/inherited fds deliberately share their namespace;
 independent opens do not. The production transport is entirely `.om`, not a C
 or Python fallback. Its additional compiler dependency is draft
-[omega-mv#1045](https://github.com/aien-dev/omega-mv/pull/1045), source
+omega-mv#1045, source
 `78122a72a7bb7129271088b30093e8b3b9b52f8d`, omc SHA256
 `734bf4f3f858d56288902700cf581cdbaa4a24d1b3254a2beea014aaccf0fa38`,
 for host `eventfd`. The older service/page-table compiler pins remain unchanged.
@@ -371,7 +371,7 @@ zstd, cpio, gzip.
 
 ### RM endpoint: IMPLEMENTED / HOST_EXERCISED, not a deployed nvidia.ko replacement
 
-The serving follow-on is stacked on draft [#14](https://github.com/aien-dev/omega-gpu-driver/pull/14)
+The serving follow-on is stacked on draft #14
 at `742afd90`. `rm/omc.pin` retains the seeded service compiler SHA
 `2c82480596bbdc50cda9626866209ef662d5834f278f839ff4ce0250c495029f`.
 The executable requires explicit `--fake --host-model rm/host-model.fixture`.
