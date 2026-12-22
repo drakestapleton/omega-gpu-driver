@@ -1,3 +1,5 @@
+> **RETIRED:** This repository is retired and preserved read-only as historical archive. Active development has moved to **omega-mv** ([Interplane](https://interplane.io/drakestapleton/omega-mv) | [GitHub](https://github.com/drakestapleton/omega-mv)), specifically `gpu/driver/` (import record in `gpu/import/omega-gpu-driver/`).
+
 # omega-gpu-driver
 
 The GB10 GPU driver written in seeded Omega. Status: **W0 IMPLEMENTED and EXERCISED in QEMU. Existing
